@@ -48,6 +48,7 @@ class _PlaylistPageState extends State<PlaylistPage> {
       playlistId: widget.playlistId,
       playlistRepository: context.read(),
       playbackManager: context.read(),
+      playbackActions: context.read(),
       songDownloader: context.read(),
     );
   }

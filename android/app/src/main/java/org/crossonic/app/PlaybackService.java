@@ -11,6 +11,8 @@ package org.crossonic.app;
 import android.app.PendingIntent;
 import android.content.Intent;
 import android.os.Bundle;
+import android.os.Handler;
+import android.os.Looper;
 import androidx.annotation.Nullable;
 import androidx.annotation.OptIn;
 import androidx.media3.common.MediaItem;
@@ -29,9 +31,17 @@ import java.util.List;
 import java.util.Map;
 
 public class PlaybackService extends MediaLibraryService {
+    private static PlaybackService instance;
+
     private MediaLibrarySession mediaSession;
 
     private static final SessionCommand CUSTOM_COMMAND_STOP = new SessionCommand("ACTION_STOP", Bundle.EMPTY);
+
+    private static final long HOLD_FOREGROUND_TIMEOUT_MS = 10 * 60 * 1000;
+
+    private final Handler mainHandler = new Handler(Looper.getMainLooper());
+    private final Runnable releaseForegroundHold = () -> setHoldForeground(false);
+    private boolean holdForeground = false;
 
     @OptIn(markerClass = UnstableApi.class)
     @Override
@@ -41,6 +51,14 @@ public class PlaybackService extends MediaLibraryService {
                 setDisplayName("Stop").setSessionCommand(CUSTOM_COMMAND_STOP).build();
 
         final Player player = new CrossonicPlayer(this);
+        player.addListener(new Player.Listener() {
+            @Override
+            public void onPlayWhenReadyChanged(boolean playWhenReady, int reason) {
+                if (playWhenReady && holdForeground) {
+                    setHoldForeground(false);
+                }
+            }
+        });
 
         Intent intent = new Intent(this, MainActivity.class);
         PendingIntent pendingIntent = PendingIntent.getActivity(this, 0, intent, PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
@@ -49,7 +67,44 @@ public class PlaybackService extends MediaLibraryService {
         mediaSession = new MediaLibrarySession.Builder(this, player, callback).
                 setSessionActivity(pendingIntent).
                 setMediaButtonPreferences(ImmutableList.of(stopButton)).build();
+        instance = this;
         CLog.debug("PlaybackService.onCreate", "Created media session", null);
+    }
+
+    // A foreground state held for a remote command does not count, it was not started by the user.
+    @OptIn(markerClass = UnstableApi.class)
+    public static boolean isForeground() {
+        return instance != null && !instance.holdForeground && instance.isPlaybackOngoing();
+    }
+
+    @OptIn(markerClass = UnstableApi.class)
+    public static boolean isRunningInForeground() {
+        return instance != null && instance.isPlaybackOngoing();
+    }
+
+    // Media3 only starts the service when playback starts. A queue prepared by a remote command
+    // without playback would otherwise be destroyed with the service once the remote control unbinds.
+    // The hold ends when playback starts or after the timeout.
+    public static boolean holdForegroundWhilePaused() {
+        if (instance == null) return false;
+        instance.setHoldForeground(true);
+        return true;
+    }
+
+    @OptIn(markerClass = UnstableApi.class)
+    private void setHoldForeground(boolean hold) {
+        mainHandler.removeCallbacks(releaseForegroundHold);
+        holdForeground = hold;
+        if (hold) {
+            mainHandler.postDelayed(releaseForegroundHold, HOLD_FOREGROUND_TIMEOUT_MS);
+        }
+        CLog.debug("PlaybackService.setHoldForeground", "Hold foreground while paused: " + hold, null);
+        triggerNotificationUpdate();
+    }
+
+    @Override
+    public void onUpdateNotification(@NonNull MediaSession session, boolean startInForegroundRequired) {
+        super.onUpdateNotification(session, startInForegroundRequired || holdForeground);
     }
 
     @Override
@@ -59,6 +114,8 @@ public class PlaybackService extends MediaLibraryService {
 
     @Override
     public void onDestroy() {
+        mainHandler.removeCallbacks(releaseForegroundHold);
+        instance = null;
         mediaSession.getPlayer().release();
         mediaSession.release();
         mediaSession = null;

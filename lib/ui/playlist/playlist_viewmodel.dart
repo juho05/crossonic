@@ -9,6 +9,7 @@
 import 'dart:async';
 import 'dart:io';
 
+import 'package:crossonic/data/repositories/audio/playback_actions.dart';
 import 'package:crossonic/data/repositories/audio/playback_manager.dart';
 import 'package:crossonic/data/repositories/logger/log.dart';
 import 'package:crossonic/data/repositories/playlist/models/playlist.dart';
@@ -32,6 +33,7 @@ class ImageTooLargeException extends AppException {
 class PlaylistViewModel extends ChangeNotifier {
   final PlaylistRepository _repo;
   final PlaybackManager _playbackManager;
+  final PlaybackActions _playbackActions;
   final SongDownloader _downloader;
 
   final String _playlistId;
@@ -70,6 +72,7 @@ class PlaylistViewModel extends ChangeNotifier {
   PlaylistViewModel({
     required PlaylistRepository playlistRepository,
     required this._playbackManager,
+    required this._playbackActions,
     required SongDownloader songDownloader,
     required this._playlistId,
   }) : _repo = playlistRepository,
@@ -249,11 +252,10 @@ class PlaylistViewModel extends ChangeNotifier {
       _playbackManager.queue.clear(priorityQueue: false);
       return;
     }
-    _playbackManager.player.playOnNextMediaChange();
     if (single) {
-      _playbackManager.queue.replace([tracks[index].$1]);
+      _playbackActions.playSongs([tracks[index].$1]);
     } else {
-      _playbackManager.queue.replace(tracks.map((t) => t.$1), index);
+      _playbackActions.playSongs(tracks.map((t) => t.$1), index: index);
     }
   }
 
@@ -262,13 +264,12 @@ class PlaylistViewModel extends ChangeNotifier {
       _playbackManager.queue.clear(priorityQueue: false);
       return;
     }
-    _playbackManager.player.playOnNextMediaChange();
-    _playbackManager.queue.replace(List.of(tracks.map((t) => t.$1))..shuffle());
+    _playbackActions.playSongs(tracks.map((t) => t.$1), shuffle: true);
   }
 
   void addToQueue(bool priority) {
     if (tracks.isEmpty) return;
-    _playbackManager.queue.addAll(tracks.map((t) => t.$1), priority);
+    _playbackActions.enqueueSongs(tracks.map((t) => t.$1), priority: priority);
   }
 
   void addSongToQueue(Song song, bool priority) {

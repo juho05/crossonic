@@ -7,6 +7,8 @@
  */
 
 import 'package:crossonic/data/repositories/auth/auth_repository.dart';
+import 'package:crossonic/data/repositories/remote/remote_control_repository.dart';
+import 'package:crossonic/data/repositories/subsonic/server_support.dart';
 import 'package:flutter_system_integration/flutter_system_integration.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -19,6 +21,12 @@ class SettingsViewModel extends ChangeNotifier {
 
   bool get supportsListenBrainz =>
       _authRepository.serverFeatures.value.isCrossonic;
+
+  bool get supportsRemoteControl =>
+      RemoteControlRepository.platformSupported &&
+      ServerSupport(
+        features: _authRepository.serverFeatures.value,
+      ).remoteControl;
 
   Future<String> get version async =>
       "v${(await VersionRepository.getCurrentVersion())}";

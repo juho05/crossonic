@@ -8,6 +8,7 @@
 
 import 'dart:io';
 
+import 'package:crossonic/data/repositories/audio/playback_actions.dart';
 import 'package:crossonic/data/repositories/audio/playback_manager.dart';
 import 'package:crossonic/data/repositories/cover/cover_repository.dart';
 import 'package:crossonic/data/repositories/logger/log.dart';
@@ -23,12 +24,14 @@ class AndroidAutoRepository {
   final PlaylistRepository _playlistRepo;
   final CoverRepository _coverRepository;
   final PlaybackManager _playbackManager;
+  final PlaybackActions _playbackActions;
 
   AndroidAutoRepository({
     required this._methodChannel,
     required this._playlistRepo,
     required this._coverRepository,
     required this._playbackManager,
+    required this._playbackActions,
   }) {
     if (kIsWeb || !Platform.isAndroid) return;
     _methodChannel.handleMethodCall("onGetChildren", _onGetChildren);
@@ -59,8 +62,7 @@ class AndroidAutoRepository {
       final songs = result.value?.tracks ?? [];
       if (songs.isEmpty) return;
       songs.shuffle();
-      _playbackManager.player.playOnNextMediaChange();
-      await _playbackManager.queue.replace(songs);
+      await _playbackActions.playSongs(songs);
       return;
     }
 
@@ -310,8 +312,7 @@ class AndroidAutoRepository {
     final songs = playlistResult.value?.tracks ?? [];
     if (songs.isEmpty) return;
     songs.shuffle();
-    _playbackManager.player.playOnNextMediaChange();
-    await _playbackManager.queue.replace(songs);
+    await _playbackActions.playSongs(songs);
     return;
   }
 

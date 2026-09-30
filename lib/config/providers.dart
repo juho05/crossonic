@@ -13,6 +13,7 @@ import 'package:audio_service/audio_service.dart';
 import 'package:background_downloader/background_downloader.dart' as bd;
 import 'package:crossonic/data/repositories/androidauto/androidauto_repository.dart';
 import 'package:crossonic/data/repositories/audio/casting/device_manager.dart';
+import 'package:crossonic/data/repositories/audio/playback_actions.dart';
 import 'package:crossonic/data/repositories/audio/playback_manager.dart';
 import 'package:crossonic/data/repositories/audio/player_manager.dart';
 import 'package:crossonic/data/repositories/audio/players/android_player.dart';
@@ -29,6 +30,7 @@ import 'package:crossonic/data/repositories/playlist/downloader_storage.dart';
 import 'package:crossonic/data/repositories/playlist/playlist_repository.dart';
 import 'package:crossonic/data/repositories/playlist/song_downloader.dart';
 import 'package:crossonic/data/repositories/prefetch/queue_prefetcher.dart';
+import 'package:crossonic/data/repositories/remote/remote_control_repository.dart';
 import 'package:crossonic/data/repositories/scrobble/scrobbler.dart';
 import 'package:crossonic/data/repositories/settings/settings_repository.dart';
 import 'package:crossonic/data/repositories/song/song_repository.dart';
@@ -45,10 +47,46 @@ import 'package:crossonic/data/services/upnp/upnp_service.dart';
 import 'package:crossonic/system_integration.dart';
 import 'package:crossonic/utils/exit.dart';
 import 'package:flutter/foundation.dart';
+import 'package:flutter/widgets.dart';
 import 'package:flutter_system_integration/flutter_system_integration.dart';
 import 'package:optimize_battery/optimize_battery.dart';
 import 'package:provider/provider.dart';
 import 'package:provider/single_child_widget.dart';
+
+// A push message or Android Auto can start the app without an activity, the
+// request dialog needs one.
+void _requestBatteryOptimizationExemptionWhenVisible() {
+  Future<void> request() async {
+    try {
+      if (!await OptimizeBattery.isIgnoringBatteryOptimizations()) {
+        Log.info("battery optimization is not disabled, asking user...");
+        await OptimizeBattery.stopOptimizingBatteryUsage();
+      } else {
+        Log.info("battery optimization is disabled");
+      }
+    } catch (e, st) {
+      Log.error(
+        "failed to request battery optimization exemption",
+        e: e,
+        st: st,
+      );
+    }
+  }
+
+  if (WidgetsBinding.instance.lifecycleState == AppLifecycleState.resumed) {
+    request();
+    return;
+  }
+  AppLifecycleListener? listener;
+  listener = AppLifecycleListener(
+    onStateChange: (state) {
+      if (state != AppLifecycleState.resumed) return;
+      listener?.dispose();
+      listener = null;
+      request();
+    },
+  );
+}
 
 Future<List<SingleChildWidget>> createProviders({
   required MethodChannelService methodChannelService,
@@ -182,12 +220,7 @@ Future<List<SingleChildWidget>> createProviders({
     if (!kIsWeb &&
         Platform.isAndroid &&
         !(const bool.fromEnvironment("PLAYSTORE", defaultValue: false))) {
-      if (!await OptimizeBattery.isIgnoringBatteryOptimizations()) {
-        Log.info("battery optimization is not disabled, asking user...");
-        await OptimizeBattery.stopOptimizingBatteryUsage();
-      } else {
-        Log.info("battery optimization is disabled");
-      }
+      _requestBatteryOptimizationExemptionWhenVisible();
     }
 
     Log.debug("initializing audio service");
@@ -249,10 +282,30 @@ Future<List<SingleChildWidget>> createProviders({
     queuePrefetcher: queuePrefetcher,
   );
 
+  final playbackActions = PlaybackActions(
+    playbackManager: playbackManager,
+    subsonicRepository: subsonicRepository,
+    playlistRepository: playlistRepository,
+  );
+
+  final RemoteControlRepository? remoteControlRepository =
+      RemoteControlRepository.platformSupported
+      ? RemoteControlRepository(
+          authRepository: authRepository,
+          subsonicService: subsonicService,
+          keyValueRepository: keyValueRepository,
+          methodChannelService: methodChannelService,
+          playbackActions: playbackActions,
+        )
+      : null;
+
   return [
     Provider.value(value: methodChannelService),
     Provider.value(value: logRepository),
     Provider.value(value: playbackManager),
+    Provider.value(value: playbackActions),
+    if (remoteControlRepository != null)
+      ChangeNotifierProvider.value(value: remoteControlRepository),
     ChangeNotifierProvider(
       create: (context) => ThemeManager(
         keyValue: keyValueRepository,
@@ -299,6 +352,7 @@ Future<List<SingleChildWidget>> createProviders({
           playlistRepo: playlistRepository,
           coverRepository: coverRepository,
           playbackManager: context.read(),
+          playbackActions: playbackActions,
         ),
         lazy: false,
       ),

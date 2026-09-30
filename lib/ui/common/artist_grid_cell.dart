@@ -43,7 +43,7 @@ class _ArtistGridCellState extends State<ArtistGridCell> {
     super.initState();
     _viewModel = ArtistListItemViewModel(
       favoritesRepository: context.read(),
-      playbackManager: context.read(),
+      playbackActions: context.read(),
       subsonicRepository: context.read(),
       artist: widget.artist,
     );

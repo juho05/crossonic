@@ -6,6 +6,7 @@
  * file, You can obtain one at https://mozilla.org/MPL/2.0/.
  */
 
+import 'package:crossonic/data/repositories/audio/playback_actions.dart';
 import 'package:crossonic/data/repositories/audio/playback_manager.dart';
 import 'package:crossonic/data/repositories/subsonic/favorites_repository.dart';
 import 'package:crossonic/data/repositories/subsonic/models/album.dart';
@@ -19,6 +20,7 @@ class AlbumViewModel extends ChangeNotifier {
   final SubsonicRepository _subsonic;
   final FavoritesRepository _favorites;
   final PlaybackManager _playbackManager;
+  final PlaybackActions _playbackActions;
 
   String? _albumId;
 
@@ -58,6 +60,7 @@ class AlbumViewModel extends ChangeNotifier {
     required FavoritesRepository favoritesRepository,
     required SubsonicRepository subsonicRepository,
     required this._playbackManager,
+    required this._playbackActions,
   }) : _favorites = favoritesRepository,
        _subsonic = subsonicRepository {
     _favorites.addListener(_onFavoritesChanged);
@@ -124,11 +127,10 @@ class AlbumViewModel extends ChangeNotifier {
       _playbackManager.queue.clear(priorityQueue: false);
       return;
     }
-    _playbackManager.player.playOnNextMediaChange();
     if (single) {
-      _playbackManager.queue.replace([_songs[index]]);
+      _playbackActions.playSongs([_songs[index]]);
     } else {
-      _playbackManager.queue.replace(_songs, index);
+      _playbackActions.playSongs(_songs, index: index);
     }
   }
 
@@ -137,14 +139,13 @@ class AlbumViewModel extends ChangeNotifier {
     if (shuffle) {
       songs.shuffle();
     }
-    _playbackManager.player.playOnNextMediaChange();
-    _playbackManager.queue.replace(songs);
+    _playbackActions.playSongs(songs);
   }
 
   void addDiscToQueue(int disc, bool priority) {
     final songs = _songs.where((song) => song.discNr == disc).toList();
     if (songs.isEmpty) return;
-    _playbackManager.queue.addAll(songs, priority);
+    _playbackActions.enqueueSongs(songs, priority: priority);
   }
 
   void shuffle() {
@@ -152,13 +153,12 @@ class AlbumViewModel extends ChangeNotifier {
       _playbackManager.queue.clear(priorityQueue: false);
       return;
     }
-    _playbackManager.player.playOnNextMediaChange();
-    _playbackManager.queue.replace(List.of(_songs)..shuffle());
+    _playbackActions.playSongs(_songs, shuffle: true);
   }
 
   void addToQueue(bool priority) {
     if (_songs.isEmpty) return;
-    _playbackManager.queue.addAll(_songs, priority);
+    _playbackActions.enqueueSongs(_songs, priority: priority);
   }
 
   Future<Result<void>> toggleFavorite() async {

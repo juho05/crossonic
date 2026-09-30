@@ -1,6 +1,8 @@
+import 'package:crossonic/data/repositories/audio/playback_actions.dart';
 import 'package:crossonic/data/repositories/audio/playback_manager.dart';
 import 'package:crossonic/data/repositories/audio/player_manager.dart';
 import 'package:crossonic/data/repositories/audio/queue/queue_manager.dart';
+import 'package:crossonic/data/repositories/playlist/playlist_repository.dart';
 import 'package:crossonic/data/repositories/subsonic/favorites_repository.dart';
 import 'package:crossonic/data/repositories/subsonic/models/album.dart';
 import 'package:crossonic/data/repositories/subsonic/models/album_info.dart';
@@ -24,6 +26,8 @@ class MockPlayerManager extends Mock implements PlayerManager {}
 class MockQueueManager extends Mock implements QueueManager {}
 
 class MockServerSupport extends Mock implements ServerSupport {}
+
+class MockPlaylistRepository extends Mock implements PlaylistRepository {}
 
 Song makeSong(String id, {int? discNr, int? trackNr}) => Song(
       id: id,
@@ -111,6 +115,11 @@ void main() {
         favoritesRepository: favorites,
         subsonicRepository: subsonic,
         playbackManager: playback,
+        playbackActions: PlaybackActions(
+          playbackManager: playback,
+          subsonicRepository: subsonic,
+          playlistRepository: MockPlaylistRepository(),
+        ),
       );
 
   // Lets the un-awaited _loadDescription / _loadAlternatives futures settle.

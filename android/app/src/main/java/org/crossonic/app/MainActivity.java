@@ -35,6 +35,7 @@ public class MainActivity extends FlutterActivity {
             interceptVolumeKeys = enabled != null && enabled;
             result.success(null);
         });
+        RemoteControlBridge.registerActivityHandlers(this);
     }
 
     @Override
@@ -44,6 +45,7 @@ public class MainActivity extends FlutterActivity {
         MediaController.releaseFuture(mediaControllerFuture);
 
         FlutterIntegration.removeMethodCallback("setInterceptVolumeKeys");
+        RemoteControlBridge.unregisterActivityHandlers();
     }
 
     @Override

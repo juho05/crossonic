@@ -49,6 +49,7 @@ class _AlbumPageState extends State<AlbumPage> {
       subsonicRepository: context.read(),
       favoritesRepository: context.read(),
       playbackManager: context.read(),
+      playbackActions: context.read(),
     )..load(widget.albumId);
   }
 

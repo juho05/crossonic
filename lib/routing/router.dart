@@ -8,6 +8,7 @@
 
 import 'package:auto_route/auto_route.dart';
 import 'package:crossonic/data/repositories/auth/auth_repository.dart';
+import 'package:crossonic/data/repositories/remote/remote_control_repository.dart';
 import 'package:crossonic/routing/auth_guard.dart';
 import 'package:crossonic/routing/main_toplevel_guard.dart';
 import 'package:crossonic/routing/router.gr.dart';
@@ -231,6 +232,13 @@ class AppRouter extends RootStackRouter {
       title: (context, data) => "ListenBrainz",
       restorationId: (match) => match.fullPath,
     ),
+    if (RemoteControlRepository.platformSupported)
+      AutoRoute(
+        path: "/settings/remoteControl",
+        page: RemoteControlRoute.page,
+        title: (context, data) => "Remote Control",
+        restorationId: (match) => match.fullPath,
+      ),
     AutoRoute(
       path: "/settings/debug",
       page: DebugRoute.page,

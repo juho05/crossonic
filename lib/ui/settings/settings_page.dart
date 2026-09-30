@@ -94,6 +94,12 @@ class _SettingsPageState extends State<SettingsPage> {
               trailing: const Icon(Icons.arrow_forward_ios),
               onTap: () => context.router.push(const ListenBrainzRoute()),
             ),
+          if (_viewModel.supportsRemoteControl)
+            ListTile(
+              title: const Text("Remote Control"),
+              trailing: const Icon(Icons.arrow_forward_ios),
+              onTap: () => context.router.push(const RemoteControlRoute()),
+            ),
           ListTile(
             title: const Text("Debug"),
             trailing: const Icon(Icons.arrow_forward_ios),

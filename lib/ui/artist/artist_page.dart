@@ -46,7 +46,7 @@ class _ArtistPageState extends State<ArtistPage> {
     _viewModel = ArtistViewModel(
       subsonicRepository: context.read(),
       favoritesRepository: context.read(),
-      playbackManager: context.read(),
+      playbackActions: context.read(),
     )..load(widget.artistId);
   }
 

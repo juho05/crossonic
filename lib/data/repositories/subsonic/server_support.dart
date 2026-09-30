@@ -56,6 +56,9 @@ class ServerSupport {
   bool get getGenresMusicFolderIds =>
       _features.isMinCrossonicVersion(const Version(major: 0, minor: 4));
 
+  bool get remoteControl =>
+      _features.isMinCrossonicVersion(const Version(major: 0, minor: 5));
+
   List<TranscodingCodec> get transcodeCodecs => _features.isCrossonic
       ? [
           TranscodingCodec.serverDefault,

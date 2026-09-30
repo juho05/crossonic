@@ -8,6 +8,7 @@
 
 import 'dart:async';
 
+import 'package:crossonic/data/repositories/audio/playback_actions.dart';
 import 'package:crossonic/data/repositories/audio/playback_manager.dart';
 import 'package:crossonic/data/repositories/audio/player_manager.dart';
 import 'package:crossonic/data/repositories/subsonic/favorites_repository.dart';
@@ -19,6 +20,7 @@ class SongListItemViewModel extends ChangeNotifier {
   final FavoritesRepository _favoritesRepository;
 
   final PlaybackManager _playbackManager;
+  final PlaybackActions _playbackActions;
   StreamSubscription? _currentSubscription;
   StreamSubscription? _statusSubscription;
 
@@ -37,6 +39,7 @@ class SongListItemViewModel extends ChangeNotifier {
   SongListItemViewModel({
     required this._favoritesRepository,
     required this._playbackManager,
+    required this._playbackActions,
     required this.song,
     bool disablePlaybackStatus = false,
   }) {
@@ -91,8 +94,7 @@ class SongListItemViewModel extends ChangeNotifier {
   }
 
   Future<void> playSong() async {
-    _playbackManager.player.playOnNextMediaChange();
-    await _playbackManager.queue.replace([song]);
+    await _playbackActions.playSongs([song]);
   }
 
   void _updateFavoriteStatus() {

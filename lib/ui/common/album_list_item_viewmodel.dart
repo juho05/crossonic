@@ -8,7 +8,7 @@
 
 import 'dart:async';
 
-import 'package:crossonic/data/repositories/audio/playback_manager.dart';
+import 'package:crossonic/data/repositories/audio/playback_actions.dart';
 import 'package:crossonic/data/repositories/subsonic/favorites_repository.dart';
 import 'package:crossonic/data/repositories/subsonic/models/album.dart';
 import 'package:crossonic/data/repositories/subsonic/models/song.dart';
@@ -18,7 +18,7 @@ import 'package:material_ui/material_ui.dart';
 
 class AlbumListItemViewModel extends ChangeNotifier {
   final FavoritesRepository _favoritesRepository;
-  final PlaybackManager _playbackManager;
+  final PlaybackActions _playbackActions;
   final SubsonicRepository _subsonic;
 
   final Album album;
@@ -29,7 +29,7 @@ class AlbumListItemViewModel extends ChangeNotifier {
 
   AlbumListItemViewModel({
     required this._favoritesRepository,
-    required this._playbackManager,
+    required this._playbackActions,
     required SubsonicRepository subsonicRepository,
     required this.album,
   }) : _subsonic = subsonicRepository {
@@ -73,8 +73,7 @@ class AlbumListItemViewModel extends ChangeNotifier {
     if (shuffle) {
       result.value.shuffle();
     }
-    _playbackManager.player.playOnNextMediaChange();
-    await _playbackManager.queue.replace(result.value);
+    await _playbackActions.playSongs(result.value);
     return const Result.ok(null);
   }
 
@@ -85,7 +84,7 @@ class AlbumListItemViewModel extends ChangeNotifier {
         return Result.error(result.error);
       case Ok():
     }
-    await _playbackManager.queue.addAll(result.value, priority);
+    await _playbackActions.enqueueSongs(result.value, priority: priority);
     return const Result.ok(null);
   }
 

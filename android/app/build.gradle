@@ -91,6 +91,17 @@ flutter {
     source '../..'
 }
 
+// the UnifiedPush connector depends on tink, flutter_secure_storage on tink-android with the same classes
+configurations.configureEach {
+    def tink = "com.google.crypto.tink:tink-android:1.23.0"
+    resolutionStrategy {
+        force(tink)
+        dependencySubstitution {
+            substitute module('com.google.crypto.tink:tink') using module(tink)
+        }
+    }
+}
+
 dependencies {
     def media3_version = "1.10.1"
 
@@ -98,4 +109,5 @@ dependencies {
     implementation "androidx.media3:media3-session:$media3_version"
     implementation "androidx.media3:media3-common:$media3_version"
     implementation "androidx.concurrent:concurrent-futures:1.3.0"
+    implementation "org.unifiedpush.android:connector:3.3.5"
 }

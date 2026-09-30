@@ -1,8 +1,10 @@
 import 'dart:async';
 
+import 'package:crossonic/data/repositories/audio/playback_actions.dart';
 import 'package:crossonic/data/repositories/audio/playback_manager.dart';
 import 'package:crossonic/data/repositories/audio/player_manager.dart';
 import 'package:crossonic/data/repositories/audio/queue/queue_manager.dart';
+import 'package:crossonic/data/repositories/playlist/playlist_repository.dart';
 import 'package:crossonic/data/repositories/subsonic/favorites_repository.dart';
 import 'package:crossonic/data/repositories/subsonic/models/album.dart';
 import 'package:crossonic/data/repositories/subsonic/models/artist.dart';
@@ -25,6 +27,8 @@ class MockPlaybackManager extends Mock implements PlaybackManager {}
 class MockPlayerManager extends Mock implements PlayerManager {}
 
 class MockQueueManager extends Mock implements QueueManager {}
+
+class MockPlaylistRepository extends Mock implements PlaylistRepository {}
 
 Song makeSong(String id) => Song(
       id: id,
@@ -118,7 +122,11 @@ void main() {
   ArtistViewModel buildViewModel() => ArtistViewModel(
         subsonicRepository: subsonic,
         favoritesRepository: favorites,
-        playbackManager: playback,
+        playbackActions: PlaybackActions(
+          playbackManager: playback,
+          subsonicRepository: subsonic,
+          playlistRepository: MockPlaylistRepository(),
+        ),
       );
 
   Future<void> settle() => Future.delayed(Duration.zero);

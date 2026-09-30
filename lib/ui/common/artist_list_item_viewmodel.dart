@@ -8,7 +8,7 @@
 
 import 'dart:async';
 
-import 'package:crossonic/data/repositories/audio/playback_manager.dart';
+import 'package:crossonic/data/repositories/audio/playback_actions.dart';
 import 'package:crossonic/data/repositories/subsonic/favorites_repository.dart';
 import 'package:crossonic/data/repositories/subsonic/models/artist.dart';
 import 'package:crossonic/data/repositories/subsonic/models/song.dart';
@@ -19,7 +19,7 @@ import 'package:material_ui/material_ui.dart';
 class ArtistListItemViewModel extends ChangeNotifier {
   final FavoritesRepository _favorites;
   final SubsonicRepository _subsonic;
-  final PlaybackManager _playbackManager;
+  final PlaybackActions _playbackActions;
 
   final Artist artist;
 
@@ -30,7 +30,7 @@ class ArtistListItemViewModel extends ChangeNotifier {
   ArtistListItemViewModel({
     required FavoritesRepository favoritesRepository,
     required SubsonicRepository subsonicRepository,
-    required this._playbackManager,
+    required this._playbackActions,
     required this.artist,
   }) : _favorites = favoritesRepository,
        _subsonic = subsonicRepository {
@@ -68,10 +68,9 @@ class ArtistListItemViewModel extends ChangeNotifier {
   }
 
   Future<Result<void>> onAddToQueue(bool priority) async {
-    return _subsonic.incrementallyLoadArtistSongs(
-      artist,
-      (songs, firstBatch) async =>
-          await _playbackManager.queue.addAll(songs, priority),
+    return _playbackActions.enqueue(
+      PlayTarget.artist(artist.id, artist: artist),
+      priority: priority,
     );
   }
 
@@ -79,18 +78,10 @@ class ArtistListItemViewModel extends ChangeNotifier {
     bool shuffleAlbums = false,
     bool shuffleSongs = false,
   }) async {
-    return _subsonic.incrementallyLoadArtistSongs(
-      artist,
-      (songs, firstBatch) async {
-        if (firstBatch) {
-          _playbackManager.player.playOnNextMediaChange();
-          await _playbackManager.queue.replace(songs);
-          return;
-        }
-        await _playbackManager.queue.addAll(songs, false);
-      },
+    return _playbackActions.play(
+      PlayTarget.artist(artist.id, artist: artist),
+      shuffle: shuffleSongs,
       shuffleReleases: shuffleAlbums,
-      shuffleSongs: shuffleSongs,
     );
   }
 

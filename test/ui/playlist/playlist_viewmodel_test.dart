@@ -1,3 +1,4 @@
+import 'package:crossonic/data/repositories/audio/playback_actions.dart';
 import 'package:crossonic/data/repositories/audio/playback_manager.dart';
 import 'package:crossonic/data/repositories/audio/player_manager.dart';
 import 'package:crossonic/data/repositories/audio/queue/queue_manager.dart';
@@ -5,6 +6,7 @@ import 'package:crossonic/data/repositories/playlist/models/playlist.dart';
 import 'package:crossonic/data/repositories/playlist/playlist_repository.dart';
 import 'package:crossonic/data/repositories/playlist/song_downloader.dart';
 import 'package:crossonic/data/repositories/subsonic/models/song.dart';
+import 'package:crossonic/data/repositories/subsonic/subsonic_repository.dart';
 import 'package:crossonic/ui/playlist/playlist_viewmodel.dart';
 import 'package:crossonic/utils/result.dart';
 import 'package:fake_async/fake_async.dart';
@@ -21,6 +23,8 @@ class MockPlaybackManager extends Mock implements PlaybackManager {}
 class MockPlayerManager extends Mock implements PlayerManager {}
 
 class MockQueueManager extends Mock implements QueueManager {}
+
+class MockSubsonicRepository extends Mock implements SubsonicRepository {}
 
 Song makeSong(String id) => Song(
       id: id,
@@ -119,6 +123,11 @@ void main() {
   PlaylistViewModel buildViewModel([String id = 'pl-1']) => PlaylistViewModel(
         playlistRepository: repo,
         playbackManager: playback,
+        playbackActions: PlaybackActions(
+          playbackManager: playback,
+          subsonicRepository: MockSubsonicRepository(),
+          playlistRepository: repo,
+        ),
         songDownloader: downloader,
         playlistId: id,
       );

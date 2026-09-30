@@ -56,7 +56,7 @@ class _AlbumListItemState extends State<AlbumListItem> {
     viewModel = AlbumListItemViewModel(
       favoritesRepository: context.read(),
       subsonicRepository: context.read(),
-      playbackManager: context.read(),
+      playbackActions: context.read(),
       album: widget.album,
     );
   }

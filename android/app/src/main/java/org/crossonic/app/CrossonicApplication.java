@@ -27,6 +27,7 @@ public class CrossonicApplication extends Application {
         } else {
             CLog.warn("CrossonicApplication.onCreate", "No default uncaught exception handler available, skip custom wrapping handler for logging to avoid issues", null);
         }
+        RemoteControlBridge.init(this);
         FlutterIntegration.getEngine(this);
     }
 }

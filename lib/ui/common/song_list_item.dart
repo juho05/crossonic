@@ -91,6 +91,7 @@ class _SongListItemState extends State<SongListItem> {
     viewModel = SongListItemViewModel(
       favoritesRepository: context.read(),
       playbackManager: context.read(),
+      playbackActions: context.read(),
       song: widget.song,
       disablePlaybackStatus: !widget.showPlaybackStatus,
     );

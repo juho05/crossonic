@@ -6,7 +6,7 @@
  * file, You can obtain one at https://mozilla.org/MPL/2.0/.
  */
 
-import 'package:crossonic/data/repositories/audio/playback_manager.dart';
+import 'package:crossonic/data/repositories/audio/playback_actions.dart';
 import 'package:crossonic/data/repositories/subsonic/favorites_repository.dart';
 import 'package:crossonic/data/repositories/subsonic/models/album.dart';
 import 'package:crossonic/data/repositories/subsonic/models/artist.dart';
@@ -40,7 +40,7 @@ class ArtistViewModel extends ChangeNotifier {
 
   final SubsonicRepository _subsonic;
   final FavoritesRepository _favorites;
-  final PlaybackManager _playbackManager;
+  final PlaybackActions _playbackActions;
 
   String? _artistId;
 
@@ -67,7 +67,7 @@ class ArtistViewModel extends ChangeNotifier {
   ArtistViewModel({
     required SubsonicRepository subsonicRepository,
     required FavoritesRepository favoritesRepository,
-    required this._playbackManager,
+    required this._playbackActions,
   }) : _subsonic = subsonicRepository,
        _favorites = favoritesRepository {
     _favorites.addListener(_onFavoritesChanged);
@@ -224,18 +224,16 @@ class ArtistViewModel extends ChangeNotifier {
     bool shuffleReleases = false,
     bool shuffleSongs = false,
   }) async {
-    return _subsonic.incrementallyLoadSongs(
-      albums,
-      (songs, firstBatch) async {
-        if (firstBatch && play) {
-          _playbackManager.player.playOnNextMediaChange();
-          await _playbackManager.queue.replace(songs);
-          return;
-        }
-        await _playbackManager.queue.addAll(songs, priorityQueue);
-      },
-      shuffleAlbums: shuffleReleases,
-      shuffleSongs: shuffleSongs,
+    if (play) {
+      return _playbackActions.play(
+        PlayTarget.albums(albums),
+        shuffle: shuffleSongs,
+        shuffleReleases: shuffleReleases,
+      );
+    }
+    return _playbackActions.enqueue(
+      PlayTarget.albums(albums),
+      priority: priorityQueue,
     );
   }
 

@@ -51,7 +51,7 @@ class _AlbumGridCellState extends State<AlbumGridCell> {
     super.initState();
     _viewModel = AlbumListItemViewModel(
       favoritesRepository: context.read(),
-      playbackManager: context.read(),
+      playbackActions: context.read(),
       subsonicRepository: context.read(),
       album: widget.album,
     );

@@ -515,6 +515,16 @@ class SubsonicRepository {
     return Result.ok(Album.fromAlbumID3Model(result.value, songs: songs));
   }
 
+  Future<Result<Song>> getSong(String id) async {
+    final result = await _service.getSong(_auth.con, id);
+    switch (result) {
+      case Err():
+        return Result.error(result.error);
+      case Ok():
+    }
+    return Result.ok(await _songs.songFromChildModel(result.value));
+  }
+
   Future<Result<AlbumInfo>> getAlbumInfo(String id) async {
     final result = await _service.getAlbumInfo2(_auth.con, id);
     switch (result) {

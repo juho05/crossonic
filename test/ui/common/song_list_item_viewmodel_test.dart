@@ -1,8 +1,11 @@
+import 'package:crossonic/data/repositories/audio/playback_actions.dart';
 import 'package:crossonic/data/repositories/audio/playback_manager.dart';
 import 'package:crossonic/data/repositories/audio/player_manager.dart';
 import 'package:crossonic/data/repositories/audio/queue/queue_manager.dart';
+import 'package:crossonic/data/repositories/playlist/playlist_repository.dart';
 import 'package:crossonic/data/repositories/subsonic/favorites_repository.dart';
 import 'package:crossonic/data/repositories/subsonic/models/song.dart';
+import 'package:crossonic/data/repositories/subsonic/subsonic_repository.dart';
 import 'package:crossonic/ui/common/song_list_item_viewmodel.dart';
 import 'package:crossonic/utils/result.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -16,6 +19,10 @@ class MockPlaybackManager extends Mock implements PlaybackManager {}
 class MockPlayerManager extends Mock implements PlayerManager {}
 
 class MockQueueManager extends Mock implements QueueManager {}
+
+class MockSubsonicRepository extends Mock implements SubsonicRepository {}
+
+class MockPlaylistRepository extends Mock implements PlaylistRepository {}
 
 Song makeSong(String id) => Song(
       id: id,
@@ -86,6 +93,11 @@ void main() {
       SongListItemViewModel(
         favoritesRepository: favorites,
         playbackManager: playback,
+        playbackActions: PlaybackActions(
+          playbackManager: playback,
+          subsonicRepository: MockSubsonicRepository(),
+          playlistRepository: MockPlaylistRepository(),
+        ),
         song: song ?? makeSong('a'),
         disablePlaybackStatus: disablePlaybackStatus,
       );

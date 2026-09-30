@@ -30,6 +30,9 @@ import 'package:crossonic/data/services/opensubsonic/models/opensubsonic_extensi
 import 'package:crossonic/data/services/opensubsonic/models/playlist_model.dart';
 import 'package:crossonic/data/services/opensubsonic/models/playlists_model.dart';
 import 'package:crossonic/data/services/opensubsonic/models/random_songs_model.dart';
+import 'package:crossonic/data/services/opensubsonic/models/remote_command_model.dart';
+import 'package:crossonic/data/services/opensubsonic/models/remote_control_info_model.dart';
+import 'package:crossonic/data/services/opensubsonic/models/remote_device_model.dart';
 import 'package:crossonic/data/services/opensubsonic/models/scan_status_model.dart';
 import 'package:crossonic/data/services/opensubsonic/models/search_result3_model.dart';
 import 'package:crossonic/data/services/opensubsonic/models/server_info.dart';
@@ -361,6 +364,123 @@ class SubsonicService {
       },
       ListenBrainzConfigModel.fromJson,
       "listenBrainzConfig",
+    );
+  }
+
+  Future<Result<RemoteControlInfoModel>> getRemoteControlInfo(
+    Connection con,
+  ) async {
+    return await _fetchObject(
+      con,
+      "crossonic/getRemoteControlInfo",
+      {},
+      RemoteControlInfoModel.fromJson,
+      "remoteControlInfo",
+    );
+  }
+
+  Future<Result<RemoteDeviceModel>> registerRemoteDevice(
+    Connection con,
+    String id,
+    String name, {
+    String? endpoint,
+    String? p256dh,
+    String? auth,
+  }) async {
+    return await _fetchObject(
+      con,
+      "crossonic/registerRemoteDevice",
+      {
+        "id": [id],
+        "name": [name],
+        if (endpoint != null) "endpoint": [endpoint],
+        if (endpoint != null && p256dh != null) "p256dh": [p256dh],
+        if (endpoint != null && auth != null) "auth": [auth],
+      },
+      RemoteDeviceModel.fromJson,
+      "remoteDevice",
+    );
+  }
+
+  Future<Result<void>> unregisterRemoteDevice(Connection con, String id) async {
+    return await _fetchJson(con, "crossonic/unregisterRemoteDevice", {
+      "id": [id],
+    }, null);
+  }
+
+  Future<Result<RemoteCommandsModel>> getPendingRemoteCommands(
+    Connection con,
+    String deviceId,
+  ) async {
+    return await _fetchObject(
+      con,
+      "crossonic/getPendingRemoteCommands",
+      {
+        "device": [deviceId],
+      },
+      RemoteCommandsModel.fromJson,
+      "remoteCommands",
+    );
+  }
+
+  Future<Result<void>> ackRemoteCommand(
+    Connection con,
+    String id,
+    String deviceId,
+    String status, {
+    String? error,
+  }) async {
+    return await _fetchJson(con, "crossonic/ackRemoteCommand", {
+      "id": [id],
+      "device": [deviceId],
+      "status": [status],
+      if (error != null) "error": [error],
+    }, null);
+  }
+
+  Future<Result<RemoteCommandModel>> sendRemoteCommand(
+    Connection con, {
+    required String deviceId,
+    required String commandId,
+    required String action,
+    String? targetId,
+    int? index,
+    String? songId,
+    int? wait,
+  }) async {
+    return await _fetchObject(
+      con,
+      "crossonic/sendRemoteCommand",
+      {
+        "device": [deviceId],
+        "commandId": [commandId],
+        "action": [action],
+        if (targetId != null) "id": [targetId],
+        if (index != null) "index": [index.toString()],
+        if (songId != null) "songId": [songId],
+        if (wait != null) "wait": [wait.toString()],
+      },
+      RemoteCommandModel.fromJson,
+      "remoteCommand",
+    );
+  }
+
+  Future<Result<RemoteCommandModel>> getRemoteCommandStatus(
+    Connection con,
+    String id, {
+    String? since,
+    int? wait,
+  }) async {
+    return await _fetchObject(
+      con,
+      "crossonic/getRemoteCommandStatus",
+      {
+        "id": [id],
+        if (since != null) "since": [since],
+        if (wait != null) "wait": [wait.toString()],
+      },
+      RemoteCommandModel.fromJson,
+      "remoteCommand",
     );
   }
 
@@ -805,7 +925,7 @@ class SubsonicService {
           return Result.error(result.error);
         case Ok<http.Response>():
       }
-      return _parseJsonResponse(
+      return await _parseJsonResponse(
         result.value,
         responseKey,
         optionalResponse: optionalResponse,
