@@ -86,6 +86,8 @@ class PlayerManager {
 
   bool _playOnNextMediaChange = false;
 
+  Completer<void>? _nextMediaChange;
+
   PlayerManager({required AudioPlayer localPlayer})
     : _localPlayer = localPlayer,
       _player = localPlayer {
@@ -162,13 +164,24 @@ class PlayerManager {
     Log.trace("enabling playOnNextMediaChange");
   }
 
+  /// Completes once the player has loaded the next current song.
+  Future<void> nextMediaChange() {
+    _nextMediaChange ??= Completer();
+    return _nextMediaChange!.future;
+  }
+
   Future<void> setCurrent(
     Song current, {
     required Song? next,
     Duration pos = Duration.zero,
   }) async {
     _playbackStatus.add(PlaybackStatus.loading);
-    await _player.setCurrent(current, next: next, pos: pos);
+    try {
+      await _player.setCurrent(current, next: next, pos: pos);
+    } finally {
+      _nextMediaChange?.complete();
+      _nextMediaChange = null;
+    }
     if (_playOnNextMediaChange) {
       _playOnNextMediaChange = false;
       await _player.play();

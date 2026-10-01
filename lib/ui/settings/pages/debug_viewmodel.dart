@@ -23,13 +23,19 @@ class DebugViewModel extends ChangeNotifier {
   bool _stopIsPause;
   bool get stopIsPause => _stopIsPause;
 
+  bool _remoteMutedPlayback;
+  bool get remoteMutedPlayback => _remoteMutedPlayback;
+
+  bool get anyWorkaroundEnabled => _settings.workarounds.anyEnabled;
+
   DebugViewModel({
     required SettingsRepository settings,
     required this._coverRepo,
     required this._playlistRepo,
   }) : _settings = settings,
        _level = settings.logging.level,
-       _stopIsPause = settings.workarounds.stopIsPause {
+       _stopIsPause = settings.workarounds.stopIsPause,
+       _remoteMutedPlayback = settings.workarounds.remoteMutedPlayback {
     _settings.logging.addListener(_onSettingsChanged);
     _settings.workarounds.addListener(_onSettingsChanged);
   }
@@ -46,9 +52,14 @@ class DebugViewModel extends ChangeNotifier {
     _settings.workarounds.stopIsPause = stopIsPause;
   }
 
+  set remoteMutedPlayback(bool remoteMutedPlayback) {
+    _settings.workarounds.remoteMutedPlayback = remoteMutedPlayback;
+  }
+
   void _onSettingsChanged() {
     _level = _settings.logging.level;
     _stopIsPause = _settings.workarounds.stopIsPause;
+    _remoteMutedPlayback = _settings.workarounds.remoteMutedPlayback;
     notifyListeners();
   }
 

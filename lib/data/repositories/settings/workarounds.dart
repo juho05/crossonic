@@ -17,20 +17,43 @@ class WorkaroundSettings extends ChangeNotifier {
   bool _stopIsPause = false;
   bool get stopIsPause => _stopIsPause;
 
+  static const String _remoteMutedPlaybackKey =
+      "workarounds.remote_muted_playback";
+  bool _remoteMutedPlayback = false;
+  bool get remoteMutedPlayback => _remoteMutedPlayback;
+
+  bool get anyEnabled => _stopIsPause || _remoteMutedPlayback;
+
   WorkaroundSettings({required KeyValueRepository keyValueRepository})
     : _repo = keyValueRepository;
 
   Future<void> load() async {
     Log.trace("loading workaround settings");
     _stopIsPause = await _repo.loadBool(_stopIsPauseKey) ?? false;
+    _remoteMutedPlayback =
+        await _repo.loadBool(_remoteMutedPlaybackKey) ?? false;
     notifyListeners();
   }
 
   void reset() {
     Log.debug("resetting workaround settings");
     _stopIsPause = false;
+    _remoteMutedPlayback = false;
     notifyListeners();
     _repo.remove(_stopIsPauseKey);
+    _repo.remove(_remoteMutedPlaybackKey);
+  }
+
+  set remoteMutedPlayback(bool remoteMutedPlayback) {
+    if (remoteMutedPlayback == _remoteMutedPlayback) return;
+    Log.debug("remote muted playback: $remoteMutedPlayback");
+    _remoteMutedPlayback = remoteMutedPlayback;
+    notifyListeners();
+    if (remoteMutedPlayback) {
+      _repo.store(_remoteMutedPlaybackKey, true);
+    } else {
+      _repo.remove(_remoteMutedPlaybackKey);
+    }
   }
 
   set stopIsPause(bool stopIsPause) {

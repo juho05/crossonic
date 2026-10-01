@@ -7,6 +7,7 @@
  */
 
 import 'package:crossonic/data/repositories/audio/playback_manager.dart';
+import 'package:crossonic/data/repositories/logger/log.dart';
 import 'package:crossonic/data/repositories/playlist/playlist_repository.dart';
 import 'package:crossonic/data/repositories/subsonic/models/album.dart';
 import 'package:crossonic/data/repositories/subsonic/models/artist.dart';
@@ -99,16 +100,28 @@ class PlaybackActions {
     int index = 0,
     bool shuffle = false,
     bool autoplay = true,
+    bool waitUntilLoaded = false,
   }) async {
     if (autoplay) {
       _playbackManager.player.playOnNextMediaChange();
     }
+    final loaded = waitUntilLoaded ? _mediaChange() : null;
     if (shuffle) {
       await _playbackManager.queue.replace(List.of(songs)..shuffle());
-      return;
+    } else {
+      await _playbackManager.queue.replace(songs, index);
     }
-    await _playbackManager.queue.replace(songs, index);
+    await loaded;
   }
+
+  // The player receives the new current song asynchronously after the queue was replaced.
+  Future<void> _mediaChange() =>
+      _playbackManager.player.nextMediaChange().timeout(
+        _mediaChangeTimeout,
+        onTimeout: () => Log.warn("player did not load the new queue in time"),
+      );
+
+  static const Duration _mediaChangeTimeout = Duration(seconds: 10);
 
   Future<void> enqueueSongs(Iterable<Song> songs, {required bool priority}) {
     return _playbackManager.queue.addAll(songs, priority);
@@ -121,13 +134,16 @@ class PlaybackActions {
     bool shuffle = false,
     bool shuffleReleases = false,
     bool autoplay = true,
+    bool waitUntilLoaded = false,
   }) async {
     Future<void> songsLoaded(List<Song> songs, bool firstBatch) async {
       if (firstBatch) {
         if (autoplay) {
           _playbackManager.player.playOnNextMediaChange();
         }
+        final loaded = waitUntilLoaded ? _mediaChange() : null;
         await _playbackManager.queue.replace(songs);
+        await loaded;
         return;
       }
       await _playbackManager.queue.addAll(songs, false);
@@ -171,6 +187,7 @@ class PlaybackActions {
       index: resolveStartIndex(songs.value, index, songId),
       shuffle: shuffle,
       autoplay: autoplay,
+      waitUntilLoaded: waitUntilLoaded,
     );
     return const Result.ok(null);
   }

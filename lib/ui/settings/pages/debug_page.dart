@@ -7,6 +7,7 @@
  */
 
 import 'package:auto_route/auto_route.dart';
+import 'package:crossonic/data/repositories/remote/remote_control_repository.dart';
 import 'package:crossonic/routing/router.gr.dart';
 import 'package:crossonic/ui/common/buttons.dart';
 import 'package:crossonic/ui/common/help_button.dart';
@@ -172,12 +173,34 @@ class _DebugPageState extends State<DebugPage> {
                 ),
                 value: _viewModel.stopIsPause,
               ),
+              if (RemoteControlRepository.platformSupported)
+                SwitchListTile(
+                  onChanged: (value) {
+                    _viewModel.remoteMutedPlayback = value;
+                  },
+                  title: const Row(
+                    children: [
+                      Flexible(child: Text("Play muted on remote commands")),
+                      HelpButton(
+                        dialogTitle: "Play muted on remote commands",
+                        dialogContentText:
+                            "When a remote control command prepares a queue without starting playback,"
+                            " Bluetooth devices like car head units may not show it until playback"
+                            " has started once, because Android only reports the app that played last.\n\n"
+                            "With this option enabled the queue is played muted for half a second"
+                            " and paused again, so Android reports Crossonic to connected devices.\n"
+                            "This pauses other apps that are currently playing.",
+                      ),
+                    ],
+                  ),
+                  value: _viewModel.remoteMutedPlayback,
+                ),
               Padding(
                 padding: const EdgeInsets.only(top: 16),
                 child: Align(
                   alignment: Alignment.centerLeft,
                   child: Button(
-                    enabled: _viewModel.stopIsPause,
+                    enabled: _viewModel.anyWorkaroundEnabled,
                     onPressed: () {
                       _viewModel.resetWorkarounds();
                     },

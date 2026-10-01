@@ -14,6 +14,7 @@ import 'package:crossonic/data/repositories/audio/playback_actions.dart';
 import 'package:crossonic/data/repositories/auth/auth_repository.dart';
 import 'package:crossonic/data/repositories/keyvalue/key_value_repository.dart';
 import 'package:crossonic/data/repositories/logger/log.dart';
+import 'package:crossonic/data/repositories/settings/workarounds.dart';
 import 'package:crossonic/data/repositories/subsonic/server_support.dart';
 import 'package:crossonic/data/services/methodchannel/method_channel_service.dart';
 import 'package:crossonic/data/services/opensubsonic/auth.dart';
@@ -103,6 +104,7 @@ class RemoteControlRepository extends ChangeNotifier {
   final KeyValueRepository _keyValue;
   final MethodChannelService _methodChannel;
   final PlaybackActions _actions;
+  final WorkaroundSettings _workarounds;
 
   final DateTime Function() _now;
   final Duration _playbackCheckDelay;
@@ -173,6 +175,7 @@ class RemoteControlRepository extends ChangeNotifier {
     required KeyValueRepository keyValueRepository,
     required MethodChannelService methodChannelService,
     required PlaybackActions playbackActions,
+    required WorkaroundSettings workaroundSettings,
     @visibleForTesting DateTime Function()? now,
     @visibleForTesting this._playbackCheckDelay = const Duration(seconds: 4),
     @visibleForTesting
@@ -195,6 +198,7 @@ class RemoteControlRepository extends ChangeNotifier {
        _keyValue = keyValueRepository,
        _methodChannel = methodChannelService,
        _actions = playbackActions,
+       _workarounds = workaroundSettings,
        _now = now ?? DateTime.now,
        _defaultDeviceName = defaultDeviceName ?? _deviceNameFromDeviceInfo {
     if (!_platformSupported) {
@@ -822,6 +826,7 @@ class RemoteControlRepository extends ChangeNotifier {
         await _connectPlaybackService();
         final capability = await _playbackCapability();
         final autoplay = capability.canAutoplay;
+        final playMuted = !autoplay && _workarounds.remoteMutedPlayback;
         Log.info(
           "remote ${command.action}: sdk ${capability.sdk}, target sdk ${capability.targetSdk}, hardening: ${capability.hardeningApplies}, service foreground: ${capability.playbackServiceForeground} -> autoplay: $autoplay",
         );
@@ -831,6 +836,7 @@ class RemoteControlRepository extends ChangeNotifier {
           songId: command.songId,
           shuffle: command.action == "shuffle" && target is! SongPlayTarget,
           autoplay: autoplay,
+          waitUntilLoaded: playMuted,
         );
         switch (result) {
           case Err():
@@ -838,6 +844,9 @@ class RemoteControlRepository extends ChangeNotifier {
           case Ok():
         }
         if (!autoplay) {
+          if (playMuted) {
+            await _playMuted();
+          }
           await _holdForeground();
           return (RemoteAckStatus.ready, null);
         }
@@ -876,6 +885,16 @@ class RemoteControlRepository extends ChangeNotifier {
     }
     Log.info("playback not started yet after the safety delay: $state");
     return RemoteAckStatus.done;
+  }
+
+  // Android only reports the app that played last to media buttons and Bluetooth devices,
+  // a prepared but never played queue would stay invisible to the car.
+  Future<void> _playMuted() async {
+    try {
+      await _methodChannel.invokeMethod("remote.playMuted");
+    } catch (e, st) {
+      Log.error("failed to play muted", e: e, st: st);
+    }
   }
 
   // Keeps the paused service and its notification alive after the binding is released,

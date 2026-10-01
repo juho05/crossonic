@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:crossonic/data/repositories/audio/playback_actions.dart';
 import 'package:crossonic/data/repositories/audio/playback_manager.dart';
 import 'package:crossonic/data/repositories/audio/player_manager.dart';
@@ -172,6 +174,22 @@ void main() {
       await actions.playSongs(songs, autoplay: false);
       verifyNever(() => player.playOnNextMediaChange());
       verify(() => queue.replace(songs, 0)).called(1);
+    });
+
+    test('waitUntilLoaded completes after the player loaded', () async {
+      final loaded = Completer<void>();
+      when(() => player.nextMediaChange()).thenAnswer((_) => loaded.future);
+      var done = false;
+      final future = actions
+          .playSongs(songs, autoplay: false, waitUntilLoaded: true)
+          .then((_) => done = true);
+      await pumpEventQueue();
+      verify(() => queue.replace(songs, 0)).called(1);
+      expect(done, isFalse);
+
+      loaded.complete();
+      await future;
+      expect(done, isTrue);
     });
 
     test('shuffle replaces with a shuffled copy', () async {

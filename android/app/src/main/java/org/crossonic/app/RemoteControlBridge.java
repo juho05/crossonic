@@ -70,6 +70,7 @@ public class RemoteControlBridge {
         FlutterIntegration.setMethodCallback("remote.disconnectPlaybackService", RemoteControlBridge::handleDisconnectPlaybackService);
         FlutterIntegration.setMethodCallback("remote.checkPlayback", RemoteControlBridge::handleCheckPlayback);
         FlutterIntegration.setMethodCallback("remote.holdForeground", RemoteControlBridge::handleHoldForeground);
+        FlutterIntegration.setMethodCallback("remote.playMuted", RemoteControlBridge::handlePlayMuted);
         FlutterIntegration.setMethodCallback("remote.releaseWakeLock", RemoteControlBridge::handleReleaseWakeLock);
     }
 
@@ -299,6 +300,12 @@ public class RemoteControlBridge {
             return;
         }
         awaitForeground(result, SystemClock.uptimeMillis() + HOLD_FOREGROUND_WAIT_MS);
+    }
+
+    private static void handlePlayMuted(@NonNull MethodCall call, @NonNull MethodChannel.Result result) {
+        if (!PlaybackService.playMuted(() -> result.success(null))) {
+            result.error("NOT_RUNNING", "playback service not running", null);
+        }
     }
 
     private static void awaitForeground(MethodChannel.Result result, long deadline) {

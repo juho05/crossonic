@@ -10,7 +10,9 @@ package org.crossonic.app;
 
 import android.content.Context;
 import android.net.Uri;
+import android.os.Handler;
 import android.os.Looper;
+import android.os.SystemClock;
 import android.view.Surface;
 import android.view.SurfaceHolder;
 import android.view.SurfaceView;
@@ -61,10 +63,22 @@ public class CrossonicPlayer implements Player {
     private double targetVolume = 1;
     private double replayGain = 1;
 
+    private static final long MUTED_PLAYBACK_START_TIMEOUT_MS = 3000;
+    private static final long MUTED_PLAYBACK_DURATION_MS = 500;
+    private static final long MUTED_PLAYBACK_POLL_MS = 50;
+
+    private final Handler mutedPlaybackHandler;
+    @Nullable
+    private Runnable mutedPlaybackDone;
+
+    @Nullable
+    private Runnable onPlayRequested;
+
     private final Set<Listener> listeners = new HashSet<>();
 
     public CrossonicPlayer(Context context) {
         androidPlayer = buildAndroidPlayer(context);
+        mutedPlaybackHandler = new Handler(androidPlayer.getApplicationLooper());
         final FlutterPlayer flutterPlayer = buildFlutterPlayer(context);
         player = new ChangePlayer(androidPlayer, flutterPlayer);
         player.addListener(new PlayerListener());
@@ -371,7 +385,79 @@ public class CrossonicPlayer implements Player {
     }
 
     private void updatePlayerVolume() {
+        if (mutedPlaybackDone != null) {
+            androidPlayer.setVolume(0);
+            return;
+        }
         androidPlayer.setVolume(Math.min(1, Math.max(0, (float) (targetVolume * replayGain))));
+    }
+
+    // Flutter is not told about the muted playback, it still sees the paused queue it prepared.
+    public void playMuted(Runnable onDone) {
+        if (!enabled || mutedPlaybackDone != null || player.getPlayWhenReady() || player.getMediaItemCount() == 0) {
+            onDone.run();
+            return;
+        }
+        CLog.debug("CrossonicPlayer.playMuted", "Starting muted playback", null);
+        mutedPlaybackDone = onDone;
+        final long position = getCurrentPosition();
+        updatePlayerVolume();
+        player.play();
+        awaitMutedPlayback(position, SystemClock.uptimeMillis() + MUTED_PLAYBACK_START_TIMEOUT_MS);
+    }
+
+    private void awaitMutedPlayback(long position, long deadline) {
+        if (mutedPlaybackDone == null) return;
+        if (player.isPlaying()) {
+            mutedPlaybackHandler.postDelayed(() -> finishMutedPlayback(position), MUTED_PLAYBACK_DURATION_MS);
+            return;
+        }
+        if (SystemClock.uptimeMillis() >= deadline) {
+            CLog.warn("CrossonicPlayer.awaitMutedPlayback", "Muted playback did not start in time", null);
+            finishMutedPlayback(position);
+            return;
+        }
+        mutedPlaybackHandler.postDelayed(() -> awaitMutedPlayback(position, deadline), MUTED_PLAYBACK_POLL_MS);
+    }
+
+    private void finishMutedPlayback(long position) {
+        if (mutedPlaybackDone == null) return;
+        player.pause();
+        seekTo(position);
+        endMutedPlayback();
+    }
+
+    // Called for play commands from Flutter and the media session, not for muted playback.
+    public void setOnPlayRequested(@Nullable Runnable onPlayRequested) {
+        this.onPlayRequested = onPlayRequested;
+    }
+
+    private void notifyPlayRequested() {
+        if (onPlayRequested != null) {
+            onPlayRequested.run();
+        }
+    }
+
+    // Also called when a real command arrives during muted playback, that command then decides the state.
+    private void endMutedPlayback() {
+        if (mutedPlaybackDone == null) return;
+        mutedPlaybackHandler.removeCallbacksAndMessages(null);
+        final Runnable done = mutedPlaybackDone;
+        mutedPlaybackDone = null;
+        updatePlayerVolume();
+        sendStateEvent();
+        CLog.debug("CrossonicPlayer.endMutedPlayback", "Muted playback ended", null);
+        done.run();
+    }
+
+    private void sendStateEvent() {
+        if (!enabled) return;
+        final String state = switch (player.getPlaybackState()) {
+            case STATE_BUFFERING -> "loading";
+            case STATE_READY -> player.isPlaying() ? "playing" : "paused";
+            default -> "stopped";
+        };
+        FlutterIntegration.sendEvent("state", Map.of("state", state));
     }
 
     private void handleSeek(MethodCall call, MethodChannel.Result result) {
@@ -388,6 +474,7 @@ public class CrossonicPlayer implements Player {
     private void handleStop(MethodCall call, MethodChannel.Result result) {
         // do not check for enabled here to ensure that stop works after player change
 
+        endMutedPlayback();
         androidPlayer.stop();
         androidPlayer.clearMediaItems();
         result.success(null);
@@ -644,17 +731,24 @@ public class CrossonicPlayer implements Player {
 
     @Override
     public void play() {
+        endMutedPlayback();
         player.play();
+        notifyPlayRequested();
     }
 
     @Override
     public void pause() {
+        endMutedPlayback();
         player.pause();
     }
 
     @Override
     public void setPlayWhenReady(boolean playWhenReady) {
+        endMutedPlayback();
         player.setPlayWhenReady(playWhenReady);
+        if (playWhenReady) {
+            notifyPlayRequested();
+        }
     }
 
     @Override
@@ -820,6 +914,7 @@ public class CrossonicPlayer implements Player {
             return;
         }
         CLog.debug("CrossonicPlayer.stop", "Stop signal received from system", null);
+        endMutedPlayback();
         androidPlayer.clearMediaItems();
         androidPlayer.stop();
     }
@@ -828,6 +923,7 @@ public class CrossonicPlayer implements Player {
     public void release() {
         CLog.debug("CrossonicPlayer.release", "releasing player resources", null);
         unregisterMethodHandlers();
+        endMutedPlayback();
         androidPlayer.release();
     }
 
@@ -1232,18 +1328,8 @@ public class CrossonicPlayer implements Player {
             if (playbackState == STATE_IDLE || playbackState == STATE_ENDED) {
                 player.setPlayWhenReady(false);
             }
-            if (enabled) {
-                switch (playbackState) {
-                    case STATE_IDLE, STATE_ENDED -> FlutterIntegration.sendEvent("state", Map.of(
-                            "state", "stopped"
-                    ));
-                    case STATE_BUFFERING -> FlutterIntegration.sendEvent("state", Map.of(
-                            "state", "loading"
-                    ));
-                    case STATE_READY -> FlutterIntegration.sendEvent("state", Map.of(
-                            "state", player.isPlaying() ? "playing" : "paused"
-                    ));
-                }
+            if (mutedPlaybackDone == null) {
+                sendStateEvent();
             }
             listeners.forEach(listener -> listener.onPlaybackStateChanged(playbackState));
         }
@@ -1262,7 +1348,7 @@ public class CrossonicPlayer implements Player {
 
         @Override
         public void onIsPlayingChanged(boolean isPlaying) {
-            if (player.getPlaybackState() == STATE_READY && enabled) {
+            if (player.getPlaybackState() == STATE_READY && enabled && mutedPlaybackDone == null) {
                 FlutterIntegration.sendEvent("state", Map.of(
                         "state", isPlaying ? "playing" : "paused"
                 ));

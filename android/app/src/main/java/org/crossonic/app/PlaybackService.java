@@ -10,6 +10,8 @@ package org.crossonic.app;
 
 import android.app.PendingIntent;
 import android.content.Intent;
+import android.content.pm.ServiceInfo;
+import android.os.Build;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
@@ -50,13 +52,10 @@ public class PlaybackService extends MediaLibraryService {
         final CommandButton stopButton = new CommandButton.Builder(CommandButton.ICON_STOP).
                 setDisplayName("Stop").setSessionCommand(CUSTOM_COMMAND_STOP).build();
 
-        final Player player = new CrossonicPlayer(this);
-        player.addListener(new Player.Listener() {
-            @Override
-            public void onPlayWhenReadyChanged(boolean playWhenReady, int reason) {
-                if (playWhenReady && holdForeground) {
-                    setHoldForeground(false);
-                }
+        final CrossonicPlayer player = new CrossonicPlayer(this);
+        player.setOnPlayRequested(() -> {
+            if (holdForeground) {
+                setHoldForeground(false);
             }
         });
 
@@ -71,15 +70,31 @@ public class PlaybackService extends MediaLibraryService {
         CLog.debug("PlaybackService.onCreate", "Created media session", null);
     }
 
-    // A foreground state held for a remote command does not count, it was not started by the user.
-    @OptIn(markerClass = UnstableApi.class)
+    // The foreground only grants while-in-use if a play command entered or re-entered it.
+    // Foreground entered for a remote command stays held until such a command arrives.
     public static boolean isForeground() {
-        return instance != null && !instance.holdForeground && instance.isPlaybackOngoing();
+        return instance != null && !instance.holdForeground && instance.isInForeground();
     }
 
-    @OptIn(markerClass = UnstableApi.class)
     public static boolean isRunningInForeground() {
-        return instance != null && instance.isPlaybackOngoing();
+        return instance != null && instance.isInForeground();
+    }
+
+    // isPlaybackOngoing() stays true after Media3 leaves the foreground once the paused timeout expired.
+    @OptIn(markerClass = UnstableApi.class)
+    private boolean isInForeground() {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            return getForegroundServiceType() != ServiceInfo.FOREGROUND_SERVICE_TYPE_NONE;
+        }
+        return isPlaybackOngoing();
+    }
+
+    // Plays the prepared queue muted for a moment, so the system picks this session for media buttons and Bluetooth.
+    public static boolean playMuted(Runnable onDone) {
+        if (instance == null) return false;
+        instance.setHoldForeground(true);
+        ((CrossonicPlayer) instance.mediaSession.getPlayer()).playMuted(onDone);
+        return true;
     }
 
     // Media3 only starts the service when playback starts. A queue prepared by a remote command

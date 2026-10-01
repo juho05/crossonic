@@ -296,6 +296,7 @@ Future<List<SingleChildWidget>> createProviders({
           keyValueRepository: keyValueRepository,
           methodChannelService: methodChannelService,
           playbackActions: playbackActions,
+          workaroundSettings: settings.workarounds,
         )
       : null;
 

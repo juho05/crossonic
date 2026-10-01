@@ -6,6 +6,7 @@ import 'package:crossonic/data/repositories/auth/auth_repository.dart';
 import 'package:crossonic/data/repositories/auth/models/server_features.dart';
 import 'package:crossonic/data/repositories/keyvalue/key_value_repository.dart';
 import 'package:crossonic/data/repositories/remote/remote_control_repository.dart';
+import 'package:crossonic/data/repositories/settings/workarounds.dart';
 import 'package:crossonic/data/services/methodchannel/method_channel_service.dart';
 import 'package:crossonic/data/services/opensubsonic/auth.dart';
 import 'package:crossonic/data/services/opensubsonic/exceptions.dart';
@@ -128,6 +129,7 @@ void main() {
   late MockPlaybackActions actions;
   late FakeKeyValueRepository keyValue;
   late FakeMethodChannel methodChannel;
+  late WorkaroundSettings workarounds;
   late List<(String, String)> acks;
 
   setUp(() {
@@ -136,6 +138,7 @@ void main() {
     actions = MockPlaybackActions();
     keyValue = FakeKeyValueRepository();
     methodChannel = FakeMethodChannel();
+    workarounds = WorkaroundSettings(keyValueRepository: keyValue);
     acks = [];
 
     when(() => auth.isAuthenticated).thenReturn(true);
@@ -187,6 +190,7 @@ void main() {
       keyValueRepository: keyValue,
       methodChannelService: methodChannel,
       playbackActions: actions,
+      workaroundSettings: workarounds,
       now: () => now,
       playbackCheckDelay: Duration.zero,
       ackRetryDelays: const [Duration.zero, Duration.zero, Duration.zero],
@@ -208,6 +212,7 @@ void main() {
         shuffle: any(named: "shuffle"),
         shuffleReleases: any(named: "shuffleReleases"),
         autoplay: any(named: "autoplay"),
+        waitUntilLoaded: any(named: "waitUntilLoaded"),
       ),
     ).thenAnswer((_) => answer());
   }
@@ -374,6 +379,7 @@ void main() {
               shuffle: false,
               shuffleReleases: any(named: "shuffleReleases"),
               autoplay: expectedAutoplay,
+              waitUntilLoaded: any(named: "waitUntilLoaded"),
             ),
           ).called(1);
           expect(
@@ -402,6 +408,58 @@ void main() {
         },
       );
     }
+
+    for (final enabled in [false, true]) {
+      test("plays muted before holding the foreground: $enabled", () async {
+        methodChannel.responses["remote.playbackCapability"] = (_) => {
+          "hardeningApplies": true,
+          "playbackServiceForeground": false,
+        };
+        workarounds.remoteMutedPlayback = enabled;
+        stubPlay(() async => const Result.ok(null));
+        final repo = await buildRepo();
+
+        await repo.enqueueCommand(
+          makeCommand("c1", action: "play", target: "al_1"),
+        );
+
+        final muted = methodChannel.invoked.indexOf("remote.playMuted");
+        if (enabled) {
+          expect(
+            muted,
+            lessThan(methodChannel.invoked.indexOf("remote.holdForeground")),
+          );
+          expect(muted, isNonNegative);
+        } else {
+          expect(muted, -1);
+        }
+        verify(
+          () => actions.play(
+            any(),
+            index: any(named: "index"),
+            songId: any(named: "songId"),
+            shuffle: any(named: "shuffle"),
+            shuffleReleases: any(named: "shuffleReleases"),
+            autoplay: false,
+            waitUntilLoaded: enabled,
+          ),
+        ).called(1);
+        expect(acks.last, ("c1", "ready"));
+      });
+    }
+
+    test("does not play muted when autoplaying", () async {
+      workarounds.remoteMutedPlayback = true;
+      stubPlay(() async => const Result.ok(null));
+      final repo = await buildRepo();
+
+      await repo.enqueueCommand(
+        makeCommand("c1", action: "play", target: "al_1"),
+      );
+
+      expect(methodChannel.invoked, isNot(contains("remote.playMuted")));
+      expect(acks.last, ("c1", "done"));
+    });
 
     test("suppressed playback with hardening is acked as ready", () async {
       methodChannel.responses["remote.playbackCapability"] = (_) => {
@@ -460,6 +518,7 @@ void main() {
           shuffle: false,
           shuffleReleases: any(named: "shuffleReleases"),
           autoplay: any(named: "autoplay"),
+          waitUntilLoaded: any(named: "waitUntilLoaded"),
         ),
       ).called(1);
     });
@@ -528,6 +587,7 @@ void main() {
           shuffle: any(named: "shuffle"),
           shuffleReleases: any(named: "shuffleReleases"),
           autoplay: any(named: "autoplay"),
+          waitUntilLoaded: any(named: "waitUntilLoaded"),
         ),
       );
     });
