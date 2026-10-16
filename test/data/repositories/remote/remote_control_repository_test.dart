@@ -857,5 +857,50 @@ void main() {
       expect(repo.enabled, isFalse);
       expect(repo.deviceId, isNull);
     });
+
+    test("resuming the app registers the device again", () async {
+      keyValue.values["remote_control.enabled"] = jsonEncode(true);
+      await keyValue.store("remote_control.endpoint", {
+        "url": endpointUrl,
+        "pubKey": "pubkey",
+        "auth": "authsecret",
+        "temporary": false,
+      });
+      methodChannel.responses["remote.getDistributor"] = (_) =>
+          "io.heckel.ntfy";
+      final repo = await buildRepo();
+      await pumpEventQueue();
+
+      await repo.onAppResumed();
+
+      verify(
+        () => subsonic.registerRemoteDevice(
+          con,
+          deviceId,
+          any(),
+          endpoint: endpointUrl,
+          p256dh: "pubkey",
+          auth: "authsecret",
+        ),
+      ).called(2);
+      expect(repo.registered, isTrue);
+    });
+
+    test("resuming the app does nothing when disabled", () async {
+      final repo = await buildRepo();
+
+      await repo.onAppResumed();
+
+      verifyNever(
+        () => subsonic.registerRemoteDevice(
+          any(),
+          any(),
+          any(),
+          endpoint: any(named: "endpoint"),
+          p256dh: any(named: "p256dh"),
+          auth: any(named: "auth"),
+        ),
+      );
+    });
   });
 }

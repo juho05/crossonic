@@ -336,6 +336,15 @@ class RemoteControlRepository extends ChangeNotifier {
     }
   }
 
+  /// Registers the device again to refresh lastSeen, the server removes inactive devices.
+  Future<void> onAppResumed() async {
+    await _loaded;
+    if (!_started || !_enabled || !_serverEnabled) return;
+    if (_endpoint != null || _distributor == null) {
+      await _registerDevice();
+    }
+  }
+
   Future<void> reconnect() async {
     await _loaded;
     if (!_enabled) return;

@@ -299,6 +299,9 @@ Future<List<SingleChildWidget>> createProviders({
           workaroundSettings: settings.workarounds,
         )
       : null;
+  if (remoteControlRepository != null) {
+    AppLifecycleListener(onResume: remoteControlRepository.onAppResumed);
+  }
 
   return [
     Provider.value(value: methodChannelService),
