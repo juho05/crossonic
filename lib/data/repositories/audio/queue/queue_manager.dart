@@ -372,14 +372,6 @@ class QueueManager extends ChangeNotifier {
     final previousSuppress = _suppressQueueSync;
     _suppressQueueSync = true;
     try {
-      if (_currentQueueId == id) {
-        await switchQueue(
-          _defaultQueueId,
-          notify: false,
-          updateCurrent: true,
-          refreshFromServer: false,
-        );
-      }
       await _db.managers.queueTable.filter((f) => f.id(id)).delete();
       await _keyValue.remove(_syncRevisionKey(id));
       await _keyValue.remove(_syncPendingKey(id));
