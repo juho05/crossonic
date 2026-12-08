@@ -69,13 +69,13 @@ jobs:
           if-no-files-found: error
           retention-days: 7
 
-      - name: Build Android debug APK
-        run: flutter build apk --debug
+      - name: Build Android ARM64 debug APK
+        run: flutter build apk --debug --split-per-abi
 
-      - name: Upload Android debug APK
+      - name: Upload Android ARM64 debug APK
         uses: actions/upload-artifact@v7
         with:
-          name: crossonic-queue-sync-android-debug
-          path: build/app/outputs/flutter-apk/app-debug.apk
+          name: crossonic-queue-sync-android-arm64-debug
+          path: build/app/outputs/flutter-apk/app-arm64-v8a-debug.apk
           if-no-files-found: error
           retention-days: 7
