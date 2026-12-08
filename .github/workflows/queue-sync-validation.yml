@@ -22,7 +22,7 @@ jobs:
       - name: Install Linux dependencies
         run: |
           sudo apt-get update
-          sudo apt-get install -y clang libgtk-3-dev libx11-dev libxi-dev
+          sudo apt-get install -y clang cmake ninja-build libgtk-3-dev libx11-dev libxi-dev libmpv-dev libmpv2
 
       - name: Set up Flutter and generate files
         uses: ./.github/actions/flutter-setup
@@ -33,5 +33,24 @@ jobs:
       - name: Build Web
         run: flutter build web --wasm
 
+      - name: Build Linux Desktop
+        run: flutter build linux --debug
+
       - name: Build Android debug APK
         run: flutter build apk --debug
+
+      - name: Upload Android debug APK
+        uses: actions/upload-artifact@v7
+        with:
+          name: crossonic-queue-sync-android-debug
+          path: build/app/outputs/flutter-apk/app-debug.apk
+          if-no-files-found: error
+          retention-days: 7
+
+      - name: Upload Linux Desktop debug bundle
+        uses: actions/upload-artifact@v7
+        with:
+          name: crossonic-queue-sync-linux-debug
+          path: build/linux/x64/debug/bundle/
+          if-no-files-found: error
+          retention-days: 7
