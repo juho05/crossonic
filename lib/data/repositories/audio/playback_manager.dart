@@ -130,7 +130,18 @@ class PlaybackManager {
       if (status == previousPlaybackStatus) return;
       previousPlaybackStatus = status;
       if (status == PlaybackStatus.stopped) {
-        await _queue.clear();
+        if (_queue.syncSupported) {
+          await _queue.flushCurrentQueueSync();
+          // Keep the regular queue and its current track for cross-device
+          // continuation. Only the device-local priority queue is transient.
+          await _queue.clear(
+            queue: false,
+            priorityQueue: true,
+            sync: false,
+          );
+        } else {
+          await _queue.clear();
+        }
       }
       _integration.updatePlaybackState(status);
     });
@@ -277,6 +288,7 @@ class PlaybackManager {
     if (_auth.isAuthenticated) {
       if (_wasAuthenticated == false) {
         await _queue.init();
+        await _queue.syncWithServer();
       }
       _wasAuthenticated = true;
       await _configurePlayerServerURL();

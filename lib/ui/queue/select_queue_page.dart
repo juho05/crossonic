@@ -83,13 +83,13 @@ class SelectQueuePage extends StatelessWidget {
                                   icon: const Icon(Icons.delete_outline),
                                 )
                               : null,
-                          onTap: !selected
-                              ? () async {
-                                  await viewModel.selectQueue(queue);
-                                  if (!context.mounted) return;
-                                  context.pop();
-                                }
-                              : null,
+                          onTap: () async {
+                            // Selecting the current queue again refreshes its
+                            // latest server snapshot and resumes at that track.
+                            await viewModel.selectQueue(queue);
+                            if (!context.mounted) return;
+                            context.pop();
+                          },
                         );
                       },
                     ),

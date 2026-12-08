@@ -28,6 +28,7 @@ import 'package:crossonic/data/services/opensubsonic/models/lyrics_model.dart';
 import 'package:crossonic/data/services/opensubsonic/models/music_folder_model.dart';
 import 'package:crossonic/data/services/opensubsonic/models/opensubsonic_extension_model.dart';
 import 'package:crossonic/data/services/opensubsonic/models/playlist_model.dart';
+import 'package:crossonic/data/services/opensubsonic/models/queue_sync_model.dart';
 import 'package:crossonic/data/services/opensubsonic/models/playlists_model.dart';
 import 'package:crossonic/data/services/opensubsonic/models/random_songs_model.dart';
 import 'package:crossonic/data/services/opensubsonic/models/scan_status_model.dart';
@@ -362,6 +363,58 @@ class SubsonicService {
       ListenBrainzConfigModel.fromJson,
       "listenBrainzConfig",
     );
+  }
+
+  Future<Result<QueueSyncListModel>> getQueues(Connection con) async {
+    return await _fetchObject(
+      con,
+      "crossonic/getQueues",
+      {},
+      QueueSyncListModel.fromJson,
+      "queues",
+    );
+  }
+
+  Future<Result<QueueSyncModel>> getQueue(Connection con, String id) async {
+    return await _fetchObject(
+      con,
+      "crossonic/getQueue",
+      {
+        "id": [id],
+      },
+      QueueSyncModel.fromJson,
+      "queue",
+    );
+  }
+
+  Future<Result<QueueSyncModel>> saveQueue(
+    Connection con, {
+    required String id,
+    required String name,
+    required int currentIndex,
+    required bool loop,
+    required Iterable<String> songIds,
+  }) async {
+    return await _fetchObject(
+      con,
+      "crossonic/saveQueue",
+      {
+        "id": [id],
+        "name": [name],
+        "currentIndex": [currentIndex.toString()],
+        "loop": [loop.toString()],
+        "songId": songIds,
+      },
+      QueueSyncModel.fromJson,
+      "queue",
+      forcePost: true,
+    );
+  }
+
+  Future<Result<void>> deleteQueue(Connection con, String id) async {
+    return await _fetchJson(con, "crossonic/deleteQueue", {
+      "id": [id],
+    }, null);
   }
 
   Future<Result<ScanStatusModel>> startScan(
@@ -745,13 +798,15 @@ class SubsonicService {
     String endpointName,
     Map<String, Iterable<String>> queryParams,
     T Function(Map<String, dynamic>) fromJson,
-    String responseKey,
-  ) async {
+    String responseKey, {
+    bool forcePost = false,
+  }) async {
     final result = await _fetchJson(
       con,
       endpointName,
       queryParams,
       responseKey,
+      forcePost: forcePost,
     );
     switch (result) {
       case Err():
@@ -791,6 +846,7 @@ class SubsonicService {
     Map<String, Iterable<String>> queryParams,
     String? responseKey, {
     bool optionalResponse = false,
+    bool forcePost = false,
   }) async {
     try {
       final result = await _request(
@@ -798,7 +854,7 @@ class SubsonicService {
         endpointName,
         queryParams,
         con.auth,
-        con.supportsPost,
+        con.supportsPost || forcePost,
       );
       switch (result) {
         case Err():

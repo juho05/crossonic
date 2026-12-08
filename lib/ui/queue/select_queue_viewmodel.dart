@@ -31,6 +31,12 @@ class SelectQueueViewModel extends ChangeNotifier {
   SelectQueueViewModel({required this._playbackManager}) {
     _playbackManager.queue.addListener(_loadQueues);
     _loadQueues();
+    _refreshRemoteQueues();
+  }
+
+  Future<void> _refreshRemoteQueues() async {
+    await _playbackManager.queue.refreshQueueListFromServer();
+    await _loadQueues();
   }
 
   Future<void> _loadQueues() async {
