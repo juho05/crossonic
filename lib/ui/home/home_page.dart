@@ -20,6 +20,7 @@ import 'package:crossonic/ui/home/components/favorite_artists_datasource.dart';
 import 'package:crossonic/ui/home/components/favorite_songs_datasource.dart';
 import 'package:crossonic/ui/home/components/random_artists_datasource.dart';
 import 'package:crossonic/ui/home/components/random_songs_datasource.dart';
+import 'package:crossonic/ui/home/components/queue_resume_banner.dart';
 import 'package:crossonic/ui/home/components/release_list.dart';
 import 'package:crossonic/ui/home/components/release_list_viewmodel.dart';
 import 'package:crossonic/ui/home/components/releases_datasource.dart';
@@ -45,8 +46,9 @@ class HomePage extends StatelessWidget {
                     viewModel.refresh(true);
                     await Future.delayed(const Duration(milliseconds: 500));
                   },
-                  slivers: viewModel.content
-                      .mapIndexed(
+                  slivers: [
+                    const QueueResumeBanner(),
+                    ...viewModel.content.mapIndexed(
                         (i, o) => SliverPadding(
                           key: ValueKey("$i-${o.name}"),
                           padding: const EdgeInsets.only(bottom: 4),
@@ -56,8 +58,8 @@ class HomePage extends StatelessWidget {
                             viewModel.seed,
                           ),
                         ),
-                      )
-                      .toList(),
+                      ).toList(),
+                  ],
                 )
               : const Center(
                   child: Padding(

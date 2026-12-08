@@ -232,6 +232,18 @@ class PlaybackManager {
     }
   }
 
+  /// Switches to a saved queue and starts playback when its new current
+  /// track has been loaded by the player.
+  Future<void> resumeQueue(String queueId) async {
+    _player.playOnNextMediaChange();
+    try {
+      await _queue.switchQueue(queueId);
+    } catch (_) {
+      _player.cancelPlayOnNextMediaChange();
+      rethrow;
+    }
+  }
+
   Future<void> playNext() async {
     Log.trace("play next");
     if (!_queue.canAdvance) {

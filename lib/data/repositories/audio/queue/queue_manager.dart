@@ -114,6 +114,47 @@ class QueueManager extends ChangeNotifier {
   }
 
 
+  /// Returns the most recently updated server queue that has a resumable
+  /// current track. It does not change the local queue or start playback.
+  Future<QueueSyncModel?> getLatestRemoteQueue() async {
+    final sync = _syncRepo;
+    if (sync == null || !sync.isSupported) return null;
+    try {
+      final result = await sync.getQueues();
+      if (result == null) return null;
+
+      final candidates = result.queues
+          .where(
+            (queue) =>
+                queue.trackCount > 0 &&
+                queue.currentIndex >= 0 &&
+                queue.currentIndex < queue.trackCount,
+          )
+          .toList()
+        ..sort((a, b) => b.updated.compareTo(a.updated));
+
+      for (final candidate in candidates) {
+        final pending = await _keyValue.loadBool(
+              _syncPendingKey(candidate.id),
+            ) ??
+            false;
+        if (pending) continue;
+
+        final snapshot = await sync.getQueue(candidate.id);
+        if (snapshot == null ||
+            snapshot.currentIndex < 0 ||
+            snapshot.currentIndex >= snapshot.songs.length ||
+            snapshot.songs.length != snapshot.trackCount) {
+          continue;
+        }
+        return snapshot;
+      }
+    } catch (e, st) {
+      Log.error("Failed to load the latest remote queue", e: e, st: st);
+    }
+    return null;
+  }
+
   /// Reconciles the local Drift queues with the authenticated Crossonic server.
   /// The server is authoritative unless this device has an unsent local change.
   Future<void> syncWithServer() async {
