@@ -298,8 +298,12 @@ class PlaybackManager {
 
   Future<void> _onAuthChanged() async {
     if (_auth.isAuthenticated) {
-      if (_wasAuthenticated == false) {
-        await _queue.init();
+      if (_wasAuthenticated != true) {
+        if (_wasAuthenticated == false) {
+          await _queue.init();
+        }
+        // QueueManager.init() has already run during provider creation on a
+        // fresh app start; on a login transition it is reinitialized above.
         await _queue.syncWithServer();
       }
       _wasAuthenticated = true;
