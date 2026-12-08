@@ -31,6 +31,8 @@ void main() {
     when(() => queue.currentQueueId).thenReturn('current-id');
     when(() => queue.getQueues(filter: any(named: 'filter')))
         .thenAnswer((_) async => []);
+    when(() => queue.refreshQueueListFromServer())
+        .thenAnswer((_) async {});
     when(() => queue.switchQueue(any())).thenAnswer((_) async {});
     when(() => queue.deleteQueue(any())).thenAnswer((_) async {});
   });

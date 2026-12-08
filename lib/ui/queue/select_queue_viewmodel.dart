@@ -37,8 +37,6 @@ class SelectQueueViewModel extends ChangeNotifier {
 
   Future<void> _refreshRemoteQueues() async {
     await _playbackManager.queue.refreshQueueListFromServer();
-    if (_disposed) return;
-    await _loadQueues();
   }
 
   Future<void> _loadQueues() async {
