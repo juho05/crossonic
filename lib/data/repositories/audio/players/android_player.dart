@@ -34,6 +34,14 @@ class AudioPlayerAndroid extends AudioPlayer {
     _initTime = DateTime.now();
     _settings.workarounds.addListener(_onWorkaroundsChanged);
     _methodChannel.addEventListener(_onEvent);
+    // Native MediaSession players can be recreated independently of Flutter.
+    // Keep Dart as the source of truth for this persistent workaround setting.
+    unawaited(
+      _methodChannel.handleMethodCall<bool, Object?>(
+        "getStopAsPause",
+        (_) async => _settings.workarounds.stopIsPause,
+      ),
+    );
   }
 
   @override
@@ -163,6 +171,7 @@ class AudioPlayerAndroid extends AudioPlayer {
   Future<void> dispose() async {
     _settings.workarounds.removeListener(_onWorkaroundsChanged);
     _methodChannel.removeEventListener(_onEvent);
+    _methodChannel.removeMethodCallHandler("getStopAsPause");
     await _methodChannel.invokeMethod("dispose");
     await super.dispose();
   }
