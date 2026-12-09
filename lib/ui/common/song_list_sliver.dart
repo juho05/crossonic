@@ -23,6 +23,7 @@ class SongListSliver extends StatefulWidget {
   final bool showYear;
   final bool showBpm;
   final bool showTrackNr;
+  final bool showUnplayedIndicator;
   final bool showDuration;
   final bool disableGoToAlbum;
   final bool disableGoToArtist;
@@ -38,6 +39,7 @@ class SongListSliver extends StatefulWidget {
     this.showYear = true,
     this.showBpm = false,
     this.showTrackNr = false,
+    this.showUnplayedIndicator = false,
     this.showDuration = true,
     this.disableGoToAlbum = false,
     this.disableGoToArtist = false,
@@ -87,6 +89,7 @@ class _SongListSliverState extends State<SongListSliver> {
       widget.showYear,
       widget.showBpm,
       widget.showTrackNr,
+      widget.showUnplayedIndicator,
       widget.showDuration,
       widget.disableGoToAlbum,
       widget.disableGoToArtist,
@@ -105,6 +108,7 @@ class _SongListSliverState extends State<SongListSliver> {
           showYear: widget.showYear,
           showBpm: widget.showBpm,
           showTrackNr: widget.showTrackNr,
+          showUnplayedIndicator: widget.showUnplayedIndicator,
           fallbackTrackNr: index + 1,
           trackDigits: _trackDigits,
           showDuration: widget.showDuration,

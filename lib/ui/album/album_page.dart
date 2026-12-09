@@ -340,6 +340,7 @@ class _AlbumPageState extends State<AlbumPage> {
                   song: s,
                   disableGoToAlbum: true,
                   showTrackNr: true,
+                  showUnplayedIndicator: true,
                   fallbackTrackNr: songIndex + 1,
                   trackDigits: maxTrackDigitCount,
                   showYear: false,

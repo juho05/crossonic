@@ -33,6 +33,10 @@ class Song {
   final int? sampleRate;
   final int? bitDepth;
   final int? bitRate;
+  final int? playCount;
+
+  /// True only when the server explicitly reports that this song was never played.
+  bool get isUnplayed => playCount == 0;
 
   Song({
     required this.id,
@@ -55,6 +59,7 @@ class Song {
     required this.sampleRate,
     required this.bitDepth,
     required this.bitRate,
+    this.playCount,
   });
 
   factory Song.fromJson(Map<String, dynamic> json) => _$SongFromJson(json);

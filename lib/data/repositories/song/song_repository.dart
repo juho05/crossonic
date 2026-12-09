@@ -233,6 +233,7 @@ class SongRepository {
       bitRate: child.bitRate,
       contentType: child.contentType,
       sampleRate: child.samplingRate,
+      playCount: child.playCount,
     );
   }
 }
