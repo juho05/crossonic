@@ -6,13 +6,17 @@
  * file, You can obtain one at https://mozilla.org/MPL/2.0/.
  */
 
+import 'dart:async';
+
 import 'package:collection/collection.dart';
 import 'package:crossonic/data/repositories/audio/queue/queue.dart';
+import 'package:crossonic/data/repositories/audio/queue/queue_sync_repository.dart';
 import 'package:crossonic/data/repositories/keyvalue/key_value_repository.dart';
 import 'package:crossonic/data/repositories/logger/log.dart';
 import 'package:crossonic/data/repositories/song/song_repository.dart';
 import 'package:crossonic/data/repositories/subsonic/models/song.dart';
 import 'package:crossonic/data/services/database/database.dart';
+import 'package:crossonic/data/services/opensubsonic/models/queue_sync_model.dart';
 import 'package:drift/drift.dart';
 import 'package:flutter/foundation.dart';
 import 'package:rxdart/rxdart.dart';
@@ -26,6 +30,18 @@ class QueueManager extends ChangeNotifier {
   final Database _db;
   final SongRepository _songRepo;
   final KeyValueRepository _keyValue;
+  final QueueSyncRepository? _syncRepo;
+
+  static const _syncPendingDeletesKey = "queue_manager.sync_pending_deletes";
+  bool _syncReady = false;
+  bool _applyingRemoteSnapshot = false;
+  bool _suppressQueueSync = false;
+  bool _syncFlushRunning = false;
+  Timer? _syncTimer;
+  final Set<String> _dirtyQueueIds = {};
+
+  String _syncRevisionKey(String id) => "queue_manager.sync_revision.$id";
+  String _syncPendingKey(String id) => "queue_manager.sync_pending.$id";
 
   final BehaviorSubject<Song?> _current = BehaviorSubject.seeded(null);
 
@@ -61,9 +77,11 @@ class QueueManager extends ChangeNotifier {
     required this._db,
     required this._songRepo,
     required this._keyValue,
-  });
+    QueueSyncRepository? syncRepository,
+  }) : _syncRepo = syncRepository;
 
   Future<void> init() async {
+    _syncReady = false;
     await _db.managers.queueTable.create(
       (o) => o(id: _defaultQueueId, name: "Default"),
       mode: InsertMode.insertOrIgnore,
@@ -91,7 +109,408 @@ class QueueManager extends ChangeNotifier {
           .getSingle();
       await _currentChanged(_songRepo.songFromDBModel(currentSong));
     }
+    _syncReady = true;
     notifyListeners();
+  }
+
+
+  /// Returns the most recently updated server queue that has a resumable
+  /// current track. It does not change the local queue or start playback.
+  Future<QueueSyncModel?> getLatestRemoteQueue() async {
+    final sync = _syncRepo;
+    if (sync == null || !sync.isSupported) return null;
+    try {
+      final result = await sync.getQueues();
+      if (result == null) return null;
+
+      final candidates = result.queues
+          .where(
+            (queue) =>
+                queue.trackCount > 0 &&
+                queue.currentIndex >= 0 &&
+                queue.currentIndex < queue.trackCount,
+          )
+          .toList()
+        ..sort((a, b) => b.updated.compareTo(a.updated));
+
+      for (final candidate in candidates) {
+        final pending = await _keyValue.loadBool(
+              _syncPendingKey(candidate.id),
+            ) ??
+            false;
+        if (pending) continue;
+
+        final snapshot = await sync.getQueue(candidate.id);
+        if (snapshot == null ||
+            snapshot.currentIndex < 0 ||
+            snapshot.currentIndex >= snapshot.songs.length ||
+            snapshot.songs.length != snapshot.trackCount) {
+          continue;
+        }
+        return snapshot;
+      }
+    } catch (e, st) {
+      Log.error("Failed to load the latest remote queue", e: e, st: st);
+    }
+    return null;
+  }
+
+  /// Reconciles the local Drift queues with the authenticated Crossonic server.
+  /// The server is authoritative unless this device has an unsent local change.
+  Future<void> syncWithServer() async {
+    _syncReady = false;
+    try {
+      final sync = _syncRepo;
+      if (sync == null || !sync.isSupported) return;
+
+      final remoteList = await sync.getQueues();
+      if (remoteList == null) return;
+
+      final remoteQueues = {
+        for (final queue in remoteList.queues) queue.id: queue,
+      };
+
+      final pendingDeletes =
+          (await _keyValue.loadStringList(_syncPendingDeletesKey) ?? [])
+              .toSet();
+      for (final id in pendingDeletes.toList()) {
+        if (!remoteQueues.containsKey(id) || await sync.deleteQueue(id)) {
+          remoteQueues.remove(id);
+          pendingDeletes.remove(id);
+          await _keyValue.remove(_syncRevisionKey(id));
+          await _keyValue.remove(_syncPendingKey(id));
+        }
+      }
+      if (pendingDeletes.isEmpty) {
+        await _keyValue.remove(_syncPendingDeletesKey);
+      } else {
+        await _keyValue.store(_syncPendingDeletesKey, pendingDeletes.toList());
+      }
+
+      final localQueues = await _db.managers.queueTable.get();
+      for (final local in localQueues) {
+        final remote = remoteQueues.remove(local.id);
+        final pending = await _keyValue.loadBool(_syncPendingKey(local.id)) ??
+            false;
+        final revision = await _keyValue.loadInt(_syncRevisionKey(local.id));
+
+        if (remote != null) {
+          if (pending) {
+            await _uploadQueue(local.id);
+          } else {
+            final snapshot = await sync.getQueue(local.id);
+            if (snapshot != null) {
+              await _applyRemoteQueue(snapshot);
+            }
+          }
+        } else if (pending || revision == null || local.id == _defaultQueueId) {
+          // A queue without a server revision is new on this device. A pending
+          // edit must also win over a remote deletion made while this device
+          // was offline.
+          await _uploadQueue(local.id);
+        } else {
+          // A previously synchronized queue disappeared remotely, so its
+          // deletion should propagate to this device.
+          await _deleteQueueLocally(local.id);
+        }
+      }
+
+      // Add queues created on another device that do not exist locally yet.
+      for (final remote in remoteQueues.values) {
+        final snapshot = await sync.getQueue(remote.id);
+        if (snapshot != null) {
+          await _applyRemoteQueue(snapshot);
+        }
+      }
+
+      final activeQueueExists = await _db.managers.queueTable
+          .filter((f) => f.id(_currentQueueId))
+          .exists();
+      if (!activeQueueExists) {
+        _currentQueueId = _defaultQueueId;
+        await _keyValue.remove(_currentQueueIdKey);
+      }
+      await switchQueue(
+        _currentQueueId,
+        notify: true,
+        updateCurrent: true,
+        refreshFromServer: false,
+      );
+    } catch (e, st) {
+      Log.error("Queue synchronization failed", e: e, st: st);
+    } finally {
+      _syncReady = true;
+    }
+  }
+
+  /// Refreshes the selector with queues created on other devices without
+  /// replacing queues that may currently be playing on this device.
+  Future<void> refreshQueueListFromServer() async {
+    final sync = _syncRepo;
+    if (!_syncReady || sync == null || !sync.isSupported) return;
+
+    // Retry changes saved locally while the device was offline.
+    await _flushQueueSync();
+
+    final remoteList = await sync.getQueues();
+    if (remoteList == null) return;
+
+    final remoteQueues = {
+      for (final queue in remoteList.queues) queue.id: queue,
+    };
+    final pendingDeletes =
+        (await _keyValue.loadStringList(_syncPendingDeletesKey) ?? [])
+            .toSet();
+
+    // Retry server-side deletions before importing the remote list.
+    for (final id in pendingDeletes.toList()) {
+      if (!remoteQueues.containsKey(id) || await sync.deleteQueue(id)) {
+        remoteQueues.remove(id);
+        pendingDeletes.remove(id);
+        await _keyValue.remove(_syncRevisionKey(id));
+        await _keyValue.remove(_syncPendingKey(id));
+      }
+    }
+    if (pendingDeletes.isEmpty) {
+      await _keyValue.remove(_syncPendingDeletesKey);
+    } else {
+      await _keyValue.store(_syncPendingDeletesKey, pendingDeletes.toList());
+    }
+
+    final localQueues = await _db.managers.queueTable.get();
+    for (final local in localQueues) {
+      if (pendingDeletes.contains(local.id)) continue;
+      final remote = remoteQueues.remove(local.id);
+      final pending = await _keyValue.loadBool(_syncPendingKey(local.id)) ??
+          false;
+      final revision = await _keyValue.loadInt(_syncRevisionKey(local.id));
+
+      if (pending) {
+        await _uploadQueue(local.id);
+      } else if (remote == null &&
+          revision != null &&
+          local.id != _defaultQueueId) {
+        // A queue deleted on another device should disappear locally too.
+        await _deleteQueueLocally(local.id);
+      } else if (remote == null &&
+          (revision == null || local.id == _defaultQueueId)) {
+        await _uploadQueue(local.id);
+      }
+    }
+
+    // Import queues that were created on another device.
+    for (final remote in remoteQueues.values) {
+      if (pendingDeletes.contains(remote.id)) continue;
+      final snapshot = await sync.getQueue(remote.id);
+      if (snapshot != null) {
+        await _applyRemoteQueue(snapshot);
+      }
+    }
+    notifyListeners();
+  }
+
+  Future<bool> _applyRemoteQueue(QueueSyncModel remote) async {
+    try {
+      final songs = (await _songRepo.songsFromChildModels(remote.songs))
+          .toList(growable: false);
+      if (songs.length != remote.trackCount) {
+        Log.warn(
+          "Skipping queue ${remote.id}: received ${songs.length} of ${remote.trackCount} tracks",
+        );
+        return false;
+      }
+      final currentIndex = remote.currentIndex >= songs.length
+          ? songs.length - 1
+          : remote.currentIndex;
+
+      _applyingRemoteSnapshot = true;
+      try {
+        await _db.transaction(() async {
+          await _db.managers.queueTable.create(
+            (o) => o(
+              id: remote.id,
+              name: remote.name,
+              currentIndex: Value(currentIndex),
+              loop: Value(remote.loop),
+            ),
+            mode: InsertMode.insertOrIgnore,
+          );
+          await _db.managers.queueTable
+              .filter((f) => f.id(remote.id))
+              .update(
+                (o) => o(
+                  name: Value(remote.name),
+                  currentIndex: Value(currentIndex),
+                  loop: Value(remote.loop),
+                ),
+              );
+          await _db.managers.queueSongTable
+              .filter((f) => f.queueId.id(remote.id))
+              .delete();
+          if (songs.isNotEmpty) {
+            await _db.managers.queueSongTable.bulkCreate(
+              (o) => songs.mapIndexed(
+                (i, song) => o(
+                  index: i,
+                  songId: song.id,
+                  queueId: remote.id,
+                ),
+              ),
+            );
+          }
+        });
+      } finally {
+        _applyingRemoteSnapshot = false;
+      }
+      await _keyValue.store(_syncRevisionKey(remote.id), remote.revision);
+      await _keyValue.remove(_syncPendingKey(remote.id));
+      return true;
+    } catch (e, st) {
+      Log.error("Failed to apply synchronized queue ${remote.id}", e: e, st: st);
+      return false;
+    }
+  }
+
+  Future<bool> _uploadQueue(String id) async {
+    final sync = _syncRepo;
+    if (sync == null || !sync.isSupported) return false;
+    try {
+      final queue = await _db.managers.queueTable
+          .filter((f) => f.id(id))
+          .getSingleOrNull();
+      if (queue == null) return false;
+
+      final rows = await (_db.select(_db.queueSongTable)
+            ..where((row) => row.queueId.equals(id))
+            ..orderBy([(row) => OrderingTerm.asc(row.index)]))
+          .get();
+      final songIds = rows.map((row) => row.songId).toList(growable: false);
+      final currentIndex = songIds.isEmpty
+          ? -1
+          : (queue.currentIndex >= songIds.length
+                ? songIds.length - 1
+                : queue.currentIndex);
+
+      final saved = await sync.saveQueue(
+        id: queue.id,
+        name: queue.name,
+        currentIndex: currentIndex,
+        loop: queue.loop,
+        songIds: songIds,
+      );
+      if (saved == null) return false;
+      await _keyValue.store(_syncRevisionKey(id), saved.revision);
+      await _keyValue.remove(_syncPendingKey(id));
+      return true;
+    } catch (e, st) {
+      Log.error("Failed to upload queue $id", e: e, st: st);
+      return false;
+    }
+  }
+
+  Future<void> _deleteQueueLocally(String id) async {
+    if (id == _defaultQueueId || id == _currentQueueId) return;
+    final previousSuppress = _suppressQueueSync;
+    _suppressQueueSync = true;
+    try {
+      await _db.managers.queueTable.filter((f) => f.id(id)).delete();
+      await _keyValue.remove(_syncRevisionKey(id));
+      await _keyValue.remove(_syncPendingKey(id));
+    } finally {
+      _suppressQueueSync = previousSuppress;
+    }
+    notifyListeners();
+  }
+
+  Future<void> _markQueueForServerDeletion(String id) async {
+    final sync = _syncRepo;
+    if (sync == null || !sync.isSupported) return;
+    final pending =
+        (await _keyValue.loadStringList(_syncPendingDeletesKey) ?? []).toSet();
+    pending.add(id);
+    await _keyValue.store(_syncPendingDeletesKey, pending.toList());
+    _dirtyQueueIds.remove(id);
+    _scheduleSyncFlush();
+  }
+
+  Future<void> _scheduleQueueSync(String id) async {
+    if (!_syncReady ||
+        _applyingRemoteSnapshot ||
+        _suppressQueueSync ||
+        _syncRepo == null ||
+        !_syncRepo!.isSupported) {
+      return;
+    }
+    await _keyValue.store(_syncPendingKey(id), true);
+    _dirtyQueueIds.add(id);
+    _scheduleSyncFlush();
+  }
+
+  void _scheduleSyncFlush() {
+    _syncTimer?.cancel();
+    _syncTimer = Timer(const Duration(milliseconds: 500), _flushQueueSync);
+  }
+
+  Future<void> _flushQueueSync() async {
+    final sync = _syncRepo;
+    if (!_syncReady ||
+        _syncFlushRunning ||
+        sync == null ||
+        !sync.isSupported) {
+      return;
+    }
+    _syncFlushRunning = true;
+    try {
+      final pendingDeletes =
+          (await _keyValue.loadStringList(_syncPendingDeletesKey) ?? [])
+              .toSet();
+      if (pendingDeletes.isNotEmpty) {
+        final remoteList = await sync.getQueues();
+        if (remoteList != null) {
+          final remoteIds = remoteList.queues.map((q) => q.id).toSet();
+          for (final id in pendingDeletes.toList()) {
+            if (!remoteIds.contains(id) || await sync.deleteQueue(id)) {
+              pendingDeletes.remove(id);
+              await _keyValue.remove(_syncRevisionKey(id));
+              await _keyValue.remove(_syncPendingKey(id));
+            }
+          }
+          if (pendingDeletes.isEmpty) {
+            await _keyValue.remove(_syncPendingDeletesKey);
+          } else {
+            await _keyValue.store(
+              _syncPendingDeletesKey,
+              pendingDeletes.toList(),
+            );
+          }
+        }
+      }
+
+      // Re-scan pending markers: a previous upload may have failed while
+      // offline after its in-memory dirty entry was drained.
+      final localQueues = await _db.managers.queueTable.get();
+      for (final queue in localQueues) {
+        final pending = await _keyValue.loadBool(_syncPendingKey(queue.id)) ??
+            false;
+        if (pending) {
+          _dirtyQueueIds.add(queue.id);
+        }
+      }
+
+      final dirty = _dirtyQueueIds.toList();
+      _dirtyQueueIds.clear();
+      for (final id in dirty) {
+        if (pendingDeletes.contains(id)) continue;
+        await _uploadQueue(id);
+      }
+    } catch (e, st) {
+      Log.error("Queue synchronization request failed", e: e, st: st);
+    } finally {
+      _syncFlushRunning = false;
+      if (_dirtyQueueIds.isNotEmpty) {
+        _scheduleSyncFlush();
+      }
+    }
   }
 
   Future<Queue> createNewQueue(String name) async {
@@ -139,7 +558,8 @@ class QueueManager extends ChangeNotifier {
         .filter((f) => f.id(id))
         .count();
 
-    await switchQueue(id, updateCurrent: false);
+    await switchQueue(id, updateCurrent: false, refreshFromServer: false);
+    await _scheduleQueueSync(id);
 
     return Queue(
       id: id,
@@ -154,7 +574,22 @@ class QueueManager extends ChangeNotifier {
     String queueId, {
     bool notify = true,
     bool updateCurrent = true,
+    bool refreshFromServer = true,
   }) async {
+    final sync = _syncRepo;
+    if (refreshFromServer &&
+        _syncReady &&
+        sync != null &&
+        sync.isSupported) {
+      final pending = await _keyValue.loadBool(_syncPendingKey(queueId)) ??
+          false;
+      if (!pending) {
+        final snapshot = await sync.getQueue(queueId);
+        if (snapshot != null) {
+          await _applyRemoteQueue(snapshot);
+        }
+      }
+    }
     final queue = await _db.managers.queueTable
         .filter((f) => f.id(queueId))
         .getSingle();
@@ -233,14 +668,27 @@ class QueueManager extends ChangeNotifier {
         .count();
   }
 
-  Future<void> deleteQueue(String id, {bool notify = true}) async {
+  Future<void> deleteQueue(
+    String id, {
+    bool notify = true,
+    bool sync = true,
+  }) async {
     if (id == _defaultQueueId) {
       throw ArgumentError("Cannot delete default queue");
     }
     if (id == _currentQueueId) {
-      await switchQueue(_defaultQueueId, updateCurrent: true, notify: false);
+      await switchQueue(
+        _defaultQueueId,
+        updateCurrent: true,
+        notify: false,
+        refreshFromServer: false,
+      );
     }
     await _db.managers.queueTable.filter((f) => f.id(id)).delete();
+    _dirtyQueueIds.remove(id);
+    if (sync) {
+      await _markQueueForServerDeletion(id);
+    }
     if (notify) {
       notifyListeners();
     }
@@ -342,6 +790,7 @@ class QueueManager extends ChangeNotifier {
     } else if (index == _nextIndex && _prioLength == 0) {
       await _updateNext();
     }
+    await _scheduleQueueSync(queueId);
     notifyListeners();
   }
 
@@ -416,6 +865,9 @@ class QueueManager extends ChangeNotifier {
       await _keyValue.store(_currentSongIdKey, current.id);
     } else {
       await _keyValue.remove(_currentSongIdKey);
+    }
+    if (current != null && _prioLength == 0) {
+      await _scheduleQueueSync(_currentQueueId);
     }
   }
 
@@ -540,62 +992,93 @@ class QueueManager extends ChangeNotifier {
     bool queue = true,
     int fromIndex = 0,
     bool priorityQueue = true,
+    bool sync = true,
   }) async {
-    if (queue && fromIndex == 0 && _currentQueueId != _defaultQueueId) {
-      await deleteQueue(_currentQueueId);
-      await clear(
-        queue: queue,
-        fromIndex: fromIndex,
-        priorityQueue: priorityQueue,
-      );
-      return;
-    }
+    final previousSuppress = _suppressQueueSync;
+    if (!sync) _suppressQueueSync = true;
+    try {
+      if (queue && fromIndex == 0 && _currentQueueId != _defaultQueueId) {
+        await deleteQueue(_currentQueueId, sync: sync);
+        await clear(
+          queue: queue,
+          fromIndex: fromIndex,
+          priorityQueue: priorityQueue,
+          sync: sync,
+        );
+        return;
+      }
 
-    int deletedRegular = 0;
-    await _db.transaction(() async {
-      if (queue) {
-        deletedRegular = await _db.managers.queueSongTable
-            .filter(
-              (f) =>
-                  f.queueId.id(_currentQueueId) &
-                  f.index.isBiggerOrEqualTo(fromIndex),
-            )
-            .delete();
+      int deletedRegular = 0;
+      await _db.transaction(() async {
+        if (queue) {
+          deletedRegular = await _db.managers.queueSongTable
+              .filter(
+                (f) =>
+                    f.queueId.id(_currentQueueId) &
+                    f.index.isBiggerOrEqualTo(fromIndex),
+              )
+              .delete();
+        }
+        if (priorityQueue) {
+          await _db.managers.priorityQueueSongTable.delete();
+        }
+      });
+      if (queue && fromIndex == 0) {
+        // deletedRegular might be incorrect after logout because the songs
+        // were already deleted from the queue before calling this function.
+        _regularLength = 0;
+      } else {
+        _regularLength -= deletedRegular;
       }
       if (priorityQueue) {
-        await _db.managers.priorityQueueSongTable.delete();
+        _prioLength = 0;
       }
-    });
-    if (queue && fromIndex == 0) {
-      // deletedRegular might be incorrect after logout because the song
-      // were already deleted from the queue before calling this function
-      _regularLength = 0;
-    } else {
-      _regularLength -= deletedRegular;
-    }
-    if (priorityQueue) {
-      _prioLength = 0;
-    }
-    if (queue && (fromIndex == 0 || fromIndex <= _currentIndex)) {
-      if (_prioLength > 0) {
-        final song = await _extractPrioSong();
-        await _updateCurrentIndex(fromIndex - 1);
-        await _currentChanged(song!);
-      } else if (_nextIndex < fromIndex) {
-        await _updateCurrentIndex(_currentIndex + 1);
-        final song = await _getSongAt(_currentIndex);
-        await _currentChanged(song);
-      } else if (_current.value != null) {
-        await _updateCurrentIndex(fromIndex - 1);
-        await _currentChanged(await _getSongAt(_currentIndex));
+      if (queue && (fromIndex == 0 || fromIndex <= _currentIndex)) {
+        if (_prioLength > 0) {
+          final song = await _extractPrioSong();
+          await _updateCurrentIndex(fromIndex - 1);
+          await _currentChanged(song!);
+        } else if (_nextIndex < fromIndex) {
+          await _updateCurrentIndex(_currentIndex + 1);
+          final song = await _getSongAt(_currentIndex);
+          await _currentChanged(song);
+        } else if (_current.value != null) {
+          await _updateCurrentIndex(fromIndex - 1);
+          await _currentChanged(await _getSongAt(_currentIndex));
+        } else {
+          await _updateNext();
+        }
       } else {
         await _updateNext();
       }
-    } else {
-      await _updateNext();
-    }
 
-    notifyListeners();
+      if (sync && queue) {
+        await _scheduleQueueSync(_currentQueueId);
+      }
+      notifyListeners();
+    } finally {
+      _suppressQueueSync = previousSuppress;
+    }
+  }
+
+  bool get syncSupported => _syncRepo?.isSupported ?? false;
+
+  /// Flushes the active queue before a platform stop event clears transient
+  /// playback state. Returns false when it is unsafe to clear locally.
+  Future<bool> flushCurrentQueueSync() async {
+    final sync = _syncRepo;
+    if (!_syncReady || sync == null || !sync.isSupported || _syncFlushRunning) {
+      return false;
+    }
+    _syncTimer?.cancel();
+    final pending = await _keyValue.loadBool(_syncPendingKey(_currentQueueId)) ??
+        false;
+    if (!pending) return true;
+    final saved = await _uploadQueue(_currentQueueId);
+    if (saved) {
+      _dirtyQueueIds.remove(_currentQueueId);
+    }
+    return saved;
   }
 
   int get currentIndex => _currentIndex;
@@ -700,6 +1183,7 @@ class QueueManager extends ChangeNotifier {
     } else if (index == _nextIndex) {
       await _updateNext();
     }
+    await _scheduleQueueSync(_currentQueueId);
     notifyListeners();
   }
 
@@ -744,7 +1228,12 @@ class QueueManager extends ChangeNotifier {
     }
 
     if (_currentQueueId != _defaultQueueId) {
-      await switchQueue(_defaultQueueId, notify: false, updateCurrent: false);
+      await switchQueue(
+        _defaultQueueId,
+        notify: false,
+        updateCurrent: false,
+        refreshFromServer: false,
+      );
     }
 
     final queueId = _currentQueueId;
@@ -761,6 +1250,7 @@ class QueueManager extends ChangeNotifier {
     _regularLength = songs.length;
     await _updateCurrentIndex(startIndex);
     await _currentChanged(await _getSongAt(_currentIndex));
+    await _scheduleQueueSync(_currentQueueId);
     notifyListeners();
   }
 
@@ -773,6 +1263,7 @@ class QueueManager extends ChangeNotifier {
     if (_nextIndex <= _currentIndex) {
       await _updateNext();
     }
+    await _scheduleQueueSync(_currentQueueId);
     notifyListeners();
   }
 
@@ -788,6 +1279,7 @@ class QueueManager extends ChangeNotifier {
         Variable(_currentIndex),
       ],
     );
+    await _scheduleQueueSync(_currentQueueId);
     notifyListeners();
   }
 

@@ -20,6 +20,7 @@ import 'package:crossonic/data/repositories/audio/players/local_song_source.dart
 import 'package:crossonic/data/repositories/audio/players/mediakit_player.dart';
 import 'package:crossonic/data/repositories/audio/players/player.dart';
 import 'package:crossonic/data/repositories/audio/queue/queue_manager.dart';
+import 'package:crossonic/data/repositories/audio/queue/queue_sync_repository.dart';
 import 'package:crossonic/data/repositories/auth/auth_repository.dart';
 import 'package:crossonic/data/repositories/cover/cover_repository.dart';
 import 'package:crossonic/data/repositories/keyvalue/key_value_repository.dart';
@@ -134,10 +135,16 @@ Future<List<SingleChildWidget>> createProviders({
     });
   }
 
+  final queueSyncRepository = QueueSyncRepository(
+    authRepository: authRepository,
+    subsonicService: subsonicService,
+  );
+
   final queueManager = QueueManager(
     db: database,
     keyValue: keyValueRepository,
     songRepo: songRepository,
+    syncRepository: queueSyncRepository,
   );
   await queueManager.init();
 

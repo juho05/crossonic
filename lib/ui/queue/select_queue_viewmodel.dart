@@ -16,6 +16,7 @@ class SelectQueueViewModel extends ChangeNotifier {
   final PlaybackManager _playbackManager;
 
   List<Queue> _queues = [];
+  bool _disposed = false;
 
   List<Queue> get queues => UnmodifiableListView(_queues);
 
@@ -31,10 +32,16 @@ class SelectQueueViewModel extends ChangeNotifier {
   SelectQueueViewModel({required this._playbackManager}) {
     _playbackManager.queue.addListener(_loadQueues);
     _loadQueues();
+    _refreshRemoteQueues();
+  }
+
+  Future<void> _refreshRemoteQueues() async {
+    await _playbackManager.queue.refreshQueueListFromServer();
   }
 
   Future<void> _loadQueues() async {
     final queues = await _playbackManager.queue.getQueues(filter: _filter);
+    if (_disposed) return;
 
     // move default queue to top
     final defaultIndex = queues.indexWhere((q) => q.isDefault);
@@ -65,6 +72,7 @@ class SelectQueueViewModel extends ChangeNotifier {
 
   @override
   void dispose() {
+    _disposed = true;
     _playbackManager.queue.removeListener(_loadQueues);
     super.dispose();
   }

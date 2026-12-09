@@ -130,7 +130,18 @@ class PlaybackManager {
       if (status == previousPlaybackStatus) return;
       previousPlaybackStatus = status;
       if (status == PlaybackStatus.stopped) {
-        await _queue.clear();
+        if (_queue.syncSupported) {
+          await _queue.flushCurrentQueueSync();
+          // Keep the regular queue and its current track for cross-device
+          // continuation. Only the device-local priority queue is transient.
+          await _queue.clear(
+            queue: false,
+            priorityQueue: true,
+            sync: false,
+          );
+        } else {
+          await _queue.clear();
+        }
       }
       _integration.updatePlaybackState(status);
     });
@@ -221,6 +232,18 @@ class PlaybackManager {
     }
   }
 
+  /// Switches to a saved queue and starts playback when its new current
+  /// track has been loaded by the player.
+  Future<void> resumeQueue(String queueId) async {
+    _player.playOnNextMediaChange();
+    try {
+      await _queue.switchQueue(queueId);
+    } catch (_) {
+      _player.cancelPlayOnNextMediaChange();
+      rethrow;
+    }
+  }
+
   Future<void> playNext() async {
     Log.trace("play next");
     if (!_queue.canAdvance) {
@@ -275,8 +298,13 @@ class PlaybackManager {
 
   Future<void> _onAuthChanged() async {
     if (_auth.isAuthenticated) {
-      if (_wasAuthenticated == false) {
-        await _queue.init();
+      if (_wasAuthenticated != true) {
+        if (_wasAuthenticated == false) {
+          await _queue.init();
+        }
+        // QueueManager.init() has already run during provider creation on a
+        // fresh app start; on a login transition it is reinitialized above.
+        await _queue.syncWithServer();
       }
       _wasAuthenticated = true;
       await _configurePlayerServerURL();

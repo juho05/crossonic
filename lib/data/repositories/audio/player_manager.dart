@@ -162,6 +162,10 @@ class PlayerManager {
     Log.trace("enabling playOnNextMediaChange");
   }
 
+  void cancelPlayOnNextMediaChange() {
+    _playOnNextMediaChange = false;
+  }
+
   Future<void> setCurrent(
     Song current, {
     required Song? next,
