@@ -217,6 +217,8 @@ class _SongsPageState extends State<SongsPage> {
                   return SongListSliver(
                     songs: _viewModel.songs,
                     fetchStatus: _viewModel.status,
+                    showUnplayedIndicator:
+                        _viewModel.mode != SongsPageMode.random,
                   );
                 },
               ),

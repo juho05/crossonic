@@ -12,6 +12,7 @@ import 'package:crossonic/data/repositories/subsonic/models/song.dart';
 import 'package:crossonic/routing/router.gr.dart';
 import 'package:crossonic/ui/common/clickable_list_item_with_context_menu.dart';
 import 'package:crossonic/ui/common/cover_art.dart';
+import 'package:crossonic/ui/common/optional_tooltip.dart';
 import 'package:crossonic/ui/common/dialogs/add_to_playlist.dart';
 import 'package:crossonic/ui/common/dialogs/chooser.dart';
 import 'package:crossonic/ui/common/dialogs/media_info.dart';
@@ -37,6 +38,7 @@ class SongListItem extends StatefulWidget {
   final int fallbackTrackNr;
   final int trackDigits;
   final bool showDuration;
+  final bool showUnplayedIndicator;
   final int? reorderIndex;
 
   final bool showPlaybackStatus;
@@ -64,6 +66,7 @@ class SongListItem extends StatefulWidget {
     this.fallbackTrackNr = 0,
     this.trackDigits = 2,
     this.showDuration = true,
+    this.showUnplayedIndicator = false,
     this.showPlaybackStatus = true,
     this.editMode = false,
     this.enableLongPressReorder = false,
@@ -136,6 +139,8 @@ class _SongListItemState extends State<SongListItem> {
                 ? s.trackNr ?? widget.fallbackTrackNr
                 : null,
             trackDigits: widget.trackDigits,
+            showUnplayedIndicator:
+                widget.showUnplayedIndicator && s.isUnplayed,
             reorderIndex: widget.reorderIndex,
             showDragHandle: widget.showDragHandle,
           ),
@@ -264,6 +269,7 @@ class SongLeadingWidget extends StatelessWidget {
   final String? coverId;
   final int? reorderIndex;
   final bool showDragHandle;
+  final bool showUnplayedIndicator;
 
   final SongListItemViewModel viewModel;
 
@@ -274,6 +280,7 @@ class SongLeadingWidget extends StatelessWidget {
     this.coverId,
     this.reorderIndex,
     this.showDragHandle = false,
+    this.showUnplayedIndicator = false,
     required this.viewModel,
   });
 
@@ -281,9 +288,10 @@ class SongLeadingWidget extends StatelessWidget {
   Widget build(BuildContext context) {
     final textTheme = Theme.of(context).textTheme;
     Widget leading;
+    final leadingSize = trackNr != null ? 35.0 : 40.0;
     if (trackNr != null) {
       leading = SizedBox.square(
-        dimension: 40,
+        dimension: leadingSize,
         child: Center(
           child: viewModel.playbackStatus == null
               ? Text(
@@ -335,6 +343,37 @@ class SongLeadingWidget extends StatelessWidget {
           ),
         );
       }
+    }
+    if (showUnplayedIndicator) {
+      final surfaceColor = Theme.of(context).colorScheme.surface;
+      leading = SizedBox.square(
+        dimension: leadingSize,
+        child: Stack(
+          fit: StackFit.expand,
+          children: [
+            leading,
+            Positioned(
+              top: 2,
+              right: 2,
+              child: OptionalTooltip.wrap(
+                message: "Not played",
+                child: Container(
+                  width: 9,
+                  height: 9,
+                  decoration: BoxDecoration(
+                    color: Colors.green,
+                    shape: BoxShape.circle,
+                    border: Border.all(
+                      color: surfaceColor,
+                      width: 1.5,
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          ],
+        ),
+      );
     }
     leading = Padding(padding: const EdgeInsets.only(left: 4), child: leading);
     if (reorderIndex != null && showDragHandle) {
