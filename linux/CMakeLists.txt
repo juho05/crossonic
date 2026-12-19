@@ -81,6 +81,10 @@ add_executable(${BINARY_NAME}
 apply_standard_settings(${BINARY_NAME})
 
 # Add dependency libraries. Add any application-specific dependencies here.
+# libflutter_linux_gtk.so exports its own _Unwind_* symbols (LLVM libunwind).
+# libgcc_s must come first in the lookup order, otherwise LuaJIT in libmpv mixes
+# both unwinders and crashes on the first Lua error.
+target_link_libraries(${BINARY_NAME} PRIVATE "-Wl,--push-state,--no-as-needed" gcc_s "-Wl,--pop-state")
 target_link_libraries(${BINARY_NAME} PRIVATE flutter)
 target_link_libraries(${BINARY_NAME} PRIVATE PkgConfig::GTK)
 target_link_libraries(${BINARY_NAME} PRIVATE ${MIMALLOC_LIB})
