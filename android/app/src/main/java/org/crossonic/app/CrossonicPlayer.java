@@ -63,7 +63,12 @@ public class CrossonicPlayer implements Player {
     private double targetVolume = 1;
     private double replayGain = 1;
 
-    private static final long MUTED_PLAYBACK_START_TIMEOUT_MS = 3000;
+    private static final AudioAttributes AUDIO_ATTRIBUTES = new AudioAttributes.Builder()
+            .setUsage(C.USAGE_MEDIA)
+            .setContentType(C.AUDIO_CONTENT_TYPE_MUSIC)
+            .setAllowedCapturePolicy(C.ALLOW_CAPTURE_BY_ALL).build();
+
+    private static final long MUTED_PLAYBACK_START_TIMEOUT_MS = 10000;
     private static final long MUTED_PLAYBACK_DURATION_MS = 500;
     private static final long MUTED_PLAYBACK_POLL_MS = 50;
 
@@ -110,10 +115,7 @@ public class CrossonicPlayer implements Player {
                 .setLoadErrorHandlingPolicy(new CrossonicLoadErrorHandlingPolicy())
                 .setDataSourceFactory(dataSourceFactory));
 
-        builder.setAudioAttributes(new AudioAttributes.Builder()
-                .setUsage(C.USAGE_MEDIA)
-                .setContentType(C.AUDIO_CONTENT_TYPE_MUSIC)
-                .setAllowedCapturePolicy(C.ALLOW_CAPTURE_BY_ALL).build(), true);
+        builder.setAudioAttributes(AUDIO_ATTRIBUTES, true);
 
         builder.setHandleAudioBecomingNoisy(true);
 
@@ -393,6 +395,8 @@ public class CrossonicPlayer implements Player {
     }
 
     // Flutter is not told about the muted playback, it still sees the paused queue it prepared.
+    // Audio focus is not requested, audio hardening denies it to a service started from the background
+    // and the player would then never start.
     public void playMuted(Runnable onDone) {
         if (!enabled || mutedPlaybackDone != null || player.getPlayWhenReady() || player.getMediaItemCount() == 0) {
             onDone.run();
@@ -402,6 +406,7 @@ public class CrossonicPlayer implements Player {
         mutedPlaybackDone = onDone;
         final long position = getCurrentPosition();
         updatePlayerVolume();
+        androidPlayer.setAudioAttributes(AUDIO_ATTRIBUTES, false);
         player.play();
         awaitMutedPlayback(position, SystemClock.uptimeMillis() + MUTED_PLAYBACK_START_TIMEOUT_MS);
     }
@@ -444,6 +449,7 @@ public class CrossonicPlayer implements Player {
         mutedPlaybackHandler.removeCallbacksAndMessages(null);
         final Runnable done = mutedPlaybackDone;
         mutedPlaybackDone = null;
+        androidPlayer.setAudioAttributes(AUDIO_ATTRIBUTES, true);
         updatePlayerVolume();
         sendStateEvent();
         CLog.debug("CrossonicPlayer.endMutedPlayback", "Muted playback ended", null);
