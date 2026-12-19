@@ -18,6 +18,30 @@ struct _MyApplication
 
 G_DEFINE_TYPE(MyApplication, my_application, GTK_TYPE_APPLICATION)
 
+// BEGIN WORKAROUND black window after hide/show on Wayland (Flutter 3.50).
+// On Wayland GTK replaces the window surface when the window is shown again
+// after being hidden. Flutter's subsurface renderer only picks up the new
+// surface on size allocation, which does not happen if the size is unchanged,
+// so the window stays black. Force a new allocation once the window is mapped.
+// Remove once the stable Flutter release contains the upstream fix
+// https://github.com/flutter/flutter/pull/197829 (expected in 3.52).
+// Issue: https://github.com/flutter/flutter/issues/197519
+// Also remove the "map" signal connection in my_application_activate.
+static void workaround_queue_resize_recursive(GtkWidget *widget, gpointer)
+{
+  gtk_widget_queue_resize(widget);
+  if (GTK_IS_CONTAINER(widget))
+  {
+    gtk_container_forall(GTK_CONTAINER(widget), workaround_queue_resize_recursive, nullptr);
+  }
+}
+
+static void workaround_on_window_mapped(GtkWidget *window, gpointer)
+{
+  workaround_queue_resize_recursive(window, nullptr);
+}
+// END WORKAROUND
+
 // Implements GApplication::activate.
 static void my_application_activate(GApplication *application)
 {
@@ -66,6 +90,8 @@ static void my_application_activate(GApplication *application)
   FlView *view = fl_view_new(project);
   gtk_widget_show(GTK_WIDGET(view));
   gtk_container_add(GTK_CONTAINER(window), GTK_WIDGET(view));
+  // WORKAROUND black window after hide/show on Wayland, see workaround_on_window_mapped.
+  g_signal_connect_after(window, "map", G_CALLBACK(workaround_on_window_mapped), nullptr);
 
   fl_register_plugins(FL_PLUGIN_REGISTRY(view));
 
